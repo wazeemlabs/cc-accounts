@@ -89,6 +89,46 @@ check "list marks where new sessions start, and says the default is low" \
   "* 2|* new sessions start here; 1, the default, is passed over: low on room, or another account's week with room resets sooner. Move a running one with /account <name>." \
   "$(echo "$out" | sed -n 2p | awk '{print $1, $2}')|$(echo "$out" | tail -1)"
 
+# A spare default (/account spare) gives way when the plugin's choice is not
+# fresh, as it does in the plugin: overnight, with no turn ending for an hour,
+# new sessions started on the spare default (2026-12-01).
+setup
+echo '{"1": {"cap": 75}}' > "$CCA_ROOT/spare.json"
+echo 2 > "$CCA_ROOT/start"; age "$CCA_ROOT/start" 7200
+"$CCA" run
+check "a spare default gives way to the plugin's last choice though it is stale" "dir=$HOME/.claude-two account=2 args=" "$(cat "$LOG")"
+
+setup
+echo '{"1": {}}' > "$CCA_ROOT/spare.json"
+"$CCA" run
+check "a spare default with no choice gives way to the first account not kept spare" "dir=$HOME/.claude-two account=2 args=" "$(cat "$LOG")"
+check "list says the default is kept spare" \
+  "* new sessions start here; 1, the default, is kept spare (/account spare). Move a running one with /account <name>." "$("$CCA" | tail -1)"
+
+setup
+echo '{"1": {}, "2": {}}' > "$CCA_ROOT/spare.json"
+"$CCA" run
+check "with every account spare the default stands" "dir=unset account=1 args=" "$(cat "$LOG")"
+
+setup
+echo '{"1": true}' > "$CCA_ROOT/spare.json"
+"$CCA" run
+check "a spare file out of shape keeps no account spare" "dir=unset account=1 args=" "$(cat "$LOG")"
+
+# cca usage: every account's last reading, as the plugin saved it.
+setup
+mkdir -p "$CCA_ROOT/usage"
+now_ms="$(python3 -I -c 'import time; print(int(time.time() * 1000))')"
+printf '{"account":"1","at":%s,"windows":{"five_hour":{"percentUsed":42.4,"resetsAt":"2000-01-01T00:00:00Z"},"seven_day":{"percentUsed":61,"resetsAt":"2100-01-01T00:00:00Z"}}}\n' "$now_ms" > "$CCA_ROOT/usage/1.json"
+echo '{"1": {"cap": 75}}' > "$CCA_ROOT/spare.json"
+out="$("$CCA" usage)"
+check "usage shows each window's use now, a reset window as empty, and the spare mark" \
+  "1 0% - 61% spare, cap 75%" "$(echo "$out" | sed -n 2p | awk '{print $1, $2, $3, $4, $(NF-2), $(NF-1), $NF}')"
+check "usage marks where new sessions start, and an account with no reading" \
+  "* 2 no reading yet" "$(echo "$out" | sed -n 3p | awk '{print $1, $2, $3, $4, $5}')"
+"$CCA" usage extra 2>/dev/null; status=$?
+check "usage takes no arguments" "2" "$status"
+
 setup
 "$CCA" use nope 2>/dev/null; status=$?
 check "use refuses an unknown account" "2 1" "$status $(cat "$CCA_ROOT/default" 2>/dev/null || echo 1)"
