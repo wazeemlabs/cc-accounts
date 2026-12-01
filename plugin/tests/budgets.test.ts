@@ -147,6 +147,15 @@ describe('budgets', () => {
     expect(dailySupplyOf(account('a', 50, NOW, { email: undefined }), NOW)).toBe(0)
   })
 
+  test("a spare account's cap bounds what it supplies", () => {
+    // 10 points below a 60% cap, two days to the reset: 5 a day; none past the cap.
+    expect(cents(dailySupplyOf(account('a', 50, NOW + 2 * DAY, { spare: { cap: 60 } }), NOW))).toBe(cents(5))
+    expect(dailySupplyOf(account('a', 70, NOW + 2 * DAY, { spare: { cap: 60 } }), NOW)).toBe(0)
+    expect(cents(dailySupplyOf(account('a', undefined, NOW, { spare: { cap: 35 } }), NOW))).toBe(cents(5))
+    // Spare with no cap supplies as before.
+    expect(cents(dailySupplyOf(account('a', 50, NOW + 2 * DAY, { spare: {} }), NOW))).toBe(cents(24.5))
+  })
+
   test('a budgeted project gets its budget and the rest share what is left by weight, each paced through the day', () => {
     const budgets = new Map([['/p/studio', 35]])
     const priorities = new Map([['/p/legal', 3]])

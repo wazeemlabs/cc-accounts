@@ -61,6 +61,13 @@ describe('/account usage', () => {
     expect(totalsLine(found)).toBe('Free now, in Max 5x plans: 5.54 of the 5-hour windows and 2.68 of the weeks, over 3 accounts.')
   })
 
+  test("a spare account is marked, and its cap is where its week's room before moves ends", () => {
+    const found = totals({ ...input([]), accounts: [{ state: state('a', 10, 40, { spare: { cap: 50 } }), holds: [] }] })
+    expect(Math.round(found.beforeMoves.seven_day! * 100) / 100).toBe(0.1)
+    expect(Math.round(found.free.seven_day! * 100) / 100).toBe(0.6)
+    expect(formatReport(input([state('a', 10, 40, { spare: { cap: 50 } })]))).toContain('spare, cap 50%')
+  })
+
   test('an account at the limit the balancer goes by (99%) is spent and adds nothing', () => {
     const found = totals({ ...input([]), accounts: [{ state: state('a', 99.4, 10), holds: [] }, { state: state('b', 10, 10), holds: [] }] })
     expect(found.accounts).toBe(1)
