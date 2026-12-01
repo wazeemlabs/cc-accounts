@@ -109,7 +109,7 @@ To use one account less, for example one you share with other work, keep it spar
 /account spare levoro off    use levoro as usual again
 ```
 
-A spare account is the last resort. No session starts or moves there while another account has room, even when its week resets first. A session already on it moves to another account at the end of a turn once one has room below the take line (70% of five hours, 97% of the week); until then it stays, so it does not move back and forth. With a cap, the account counts as full once its week reaches the cap: sessions on it leave for any account with room, and no session moves or starts there, even when every other account is full. A session already on it with nowhere to go stays and says so in its log. When the spare account is the default, new sessions start on another account. The cap also bounds what the account adds to the day's supply for budgets and what `/account usage` counts as free before moves. The settings are kept in `~/.claude-shared/accounts/spare.json`.
+A spare account is the last resort. No session starts or moves there while another account has room, even when its week resets first. A session already on it moves to another account at the end of a turn once one has room below the take line (70% of five hours, 97% of the week); until then it stays, so it does not move back and forth. With a cap, the account counts as full once its week reaches the cap: sessions on it leave for any account with room, and no session moves or starts there, even when every other account is full. A session already on it with nowhere to go stays and says so in its log. When the spare account is the default, new sessions start on another account, in a terminal too: when no turn has ended for an hour, cca takes the plugin's last choice, or the first account that is not spare, in place of the default. `cca usage` shows every account's use in a terminal, with the spare ones marked. The cap also bounds what the account adds to the day's supply for budgets and what `/account usage` counts as free before moves. The settings are kept in `~/.claude-shared/accounts/spare.json`.
 
 ### Budgets, so every project lasts the week
 
@@ -205,6 +205,7 @@ Your accounts and conversations stay where they are.
 | `cca <name> [claude options]` | Run Claude Code on `<name>`. |
 | `cca add <name> [folder]` | Add an account. Its folder defaults to `~/.claude-<name>`. Running it again for an account relinks what it shares. |
 | `cca use <name>` | Start new sessions on `<name>` while it has room and no other account's week with room resets sooner. |
+| `cca usage` | Every account's last five-hour and weekly use, when each resets, how old the reading is, and which accounts are spare. |
 | `cca remove <name>` | Stop using `<name>`, for a plan that ended: no session starts or moves there. Its folder and login stay, so `cca add <name> <folder>` brings it back. |
 | `cca token <name>` | Run `<name>` on a long-lived token: run `claude setup-token` signed in to that account, then paste the token here (it is not shown). For unattended work, since a `/login` ends after a while and such a session can only make model requests. `cca token <name> --remove` goes back to `/login`. |
 | `cca init <name>` | Set up, naming the account you are signed in to now. The installer runs this. |

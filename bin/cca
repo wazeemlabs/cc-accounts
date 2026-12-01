@@ -8,6 +8,7 @@
 #   cca init <name>            set up, naming your current account (~/.claude)
 #   cca add <name> [dir]       add an account (default dir ~/.claude-<name>) and sign in
 #   cca                        list the accounts; * marks where new sessions start
+#   cca usage                  every account's last 5-hour and weekly use, and when each resets
 #   cca use <name>             start new sessions on <name> while it has room
 #                              and no other account's week resets sooner
 #   cca remove <name>          stop using <name>: no session starts or moves
@@ -128,18 +129,33 @@ default_name() {
   fi
 }
 
+# Whether <name> is kept spare (/account spare): used only when the others are full.
+is_spare() {
+  [[ -f "$ROOT/spare.json" ]] && python3 -I "$LIBEXEC/cca-usage" spare --root "$ROOT" "$1"
+}
+
 # The account a new conversation starts on: the plugin's choice while it is
 # fresh, newer than the default (`cca use` or /account default set since
 # wins until the plugin chooses again) and names an account in the table;
-# otherwise the default.
+# otherwise the default. A spare default gives way, as it does in the plugin:
+# to the plugin's last choice though it is stale, else to the first account
+# in the table that is not spare.
 start_name() {
-  local file="$ROOT/start" name
+  local file="$ROOT/start" name def
   if [[ -s "$file" && -z "$(find "$file" -mmin +"$START_MINUTES")" ]] \
     && [[ ! -e "$ROOT/default" || "$file" -nt "$ROOT/default" ]]; then
     name="$(head -1 "$file")"
     if [[ -n "$(dir_of "$name")" ]]; then echo "$name"; return 0; fi
   fi
-  default_name
+  def="$(default_name)"
+  if is_spare "$def"; then
+    name="$([[ -s "$file" ]] && head -1 "$file")"
+    if [[ -n "$name" && -n "$(dir_of "$name")" ]] && ! is_spare "$name"; then echo "$name"; return 0; fi
+    for name in $(names); do
+      if ! is_spare "$name"; then echo "$name"; return 0; fi
+    done
+  fi
+  echo "$def"
 }
 
 require_account() {
@@ -357,6 +373,8 @@ list() {
   done < "$TABLE"
   if [[ "$start" == "$def" ]]; then
     echo "* new sessions start here. Move a running one with /account <name>."
+  elif is_spare "$def"; then
+    echo "* new sessions start here; $def, the default, is kept spare (/account spare). Move a running one with /account <name>."
   else
     echo "* new sessions start here; $def, the default, is passed over: low on room, or another account's week with room resets sooner. Move a running one with /account <name>."
   fi
@@ -385,6 +403,10 @@ edit_everywhere() {
 
 case "${1:-}" in
   "") list ;;
+  usage)
+    [[ $# -eq 1 ]] || die "usage: cca usage"
+    exec python3 -I "$LIBEXEC/cca-usage" status --root "$ROOT" --table "$TABLE" --start "$(start_name)"
+    ;;
   # The comment block at the top, whatever its length.
   help|-h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$self" ;;
   version|-v|--version) echo "cca $(cat "$HERE/VERSION")" ;;

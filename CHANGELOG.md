@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.28.0 (2026-12-02)
+
+- `cca usage` shows every account's last five-hour and weekly use in a terminal: the figure now (a window that has reset since its reading shows as empty), when each window resets, how old the reading is, which accounts are spare, and where new sessions start. Inside Claude Code, `/account usage` still shows the fuller report.
+- A spare default no longer takes new sessions when the plugin's choice is over an hour old. cca falls back to the default when no turn has ended for an hour, so overnight a new session started on the default even when it was kept spare. It now starts on the plugin's last choice, or on the first account in the table that is not spare. `cca` says when the default is kept spare.
+
 ## 0.27.0 (2026-12-01)
 
 - An account can be kept spare, for one you want used less. `/account spare levoro` makes levoro the last resort: no session starts or moves there while another account has room, a week resetting there first no longer draws sessions to it, and a session on it moves to another account at the end of a turn once one has room below the take line. `/account spare levoro 50` adds a cap: once levoro's week reaches 50%, sessions on it leave for any account with room, and no session moves or starts there, even when every other account is full. A spare default gives way too, so new sessions start elsewhere. The cap also bounds what the account supplies to project budgets and what `/account usage` counts as free before moves. `/account spare` lists the spare accounts, and `/account spare levoro off` uses levoro as usual again. The settings are kept in `spare.json`.

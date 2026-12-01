@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""What bin/cca reads of the plugin's account files, outside Claude Code.
+
+  cca-usage status --root R --table T --start NAME   every account's last usage
+  cca-usage spare --root R NAME                       exit 0 when NAME is kept spare
+
+The plugin writes these files (plugin/hooks/survey.ts for usage/<account>.json,
+plugin/hooks/spare.ts for spare.json); this reads them by the same rules: a
+window that has reset since its reading is empty, and a spare file with any
+entry out of shape keeps no account spare.
+"""
+import argparse
+import json
+import os
+import sys
+import time
+
+WINDOW_SECONDS = {"five_hour": 5 * 3600, "seven_day": 7 * 24 * 3600}
+
+
+def parse_time(text):
+    """Seconds since the epoch of an ISO time such as 2026-12-01T21:00:00.000Z, or None."""
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def read_json(path):
+    """The file's JSON value, or None when it is missing or not JSON."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        print(f"cca: could not read {path} ({error})", file=sys.stderr)
+        return None
+
+
+def spares(root):
+    """Account name to its cap (None for no cap); empty when the file is not a spare file."""
+    value = read_json(os.path.join(root, "spare.json"))
+    if not isinstance(value, dict):
+        return {}
+    found = {}
+    for name, entry in value.items():
+        if name == "" or not isinstance(entry, dict):
+            return {}
+        cap = entry.get("cap")
+        if cap is None and "cap" not in entry:
+            found[name] = None
+        elif isinstance(cap, (int, float)) and not isinstance(cap, bool) and 0 < cap < 100:
+            found[name] = cap
+        else:
+            return {}
+    return found
+
+
+def percent_now(reading, kind, now):
+    """A window's use now: 0 once it has reset since the reading; None when it has none."""
+    window = (reading.get("windows") or {}).get(kind)
+    if not isinstance(window, dict) or not isinstance(window.get("percentUsed"), (int, float)):
+        return None
+    resets = parse_time(window.get("resetsAt"))
+    if resets is not None:
+        return 0 if resets <= now else window["percentUsed"]
+    taken = reading.get("at", 0) / 1000
+    return 0 if now - taken >= WINDOW_SECONDS[kind] else window["percentUsed"]
+
+
+def until(seconds):
+    """`3d 4h`, `2h 9m`, `20m`, `-`, as /account usage writes how long until a reset."""
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "-" if seconds <= 0 else "<1m"
+    days, hours = minutes // 1440, (minutes % 1440) // 60
+    if days:
+        return f"{days}d {hours}h"
+    return f"{hours}h {minutes % 60}m" if hours else f"{minutes}m"
+
+
+def window_text(reading, kind, now):
+    used = percent_now(reading, kind, now)
+    if used is None:
+        return "-", "-"
+    resets = parse_time(((reading.get("windows") or {}).get(kind) or {}).get("resetsAt"))
+    return f"{round(used)}%", "-" if resets is None or resets <= now else until(resets - now)
+
+
+def status(root, table, start):
+    now = time.time()
+    caps = spares(root)
+    try:
+        with open(table, encoding="utf-8") as handle:
+            names = [line.split("\t")[0] for line in handle if line.strip() and len(line.split("\t")) == 2]
+    except FileNotFoundError:
+        print("No accounts yet: cca init <name>")
+        return 0
+    print(f"  {'account':<12}{'5-hour':>8}{'resets in':>12}{'week':>8}{'resets in':>12}{'read':>14}")
+    for name in names:
+        reading = read_json(os.path.join(root, "usage", f"{name}.json"))
+        marks = []
+        if name in caps:
+            marks.append("spare" if caps[name] is None else f"spare, cap {caps[name]:g}%")
+        if not isinstance(reading, dict):
+            print(f"{'*' if name == start else ' '} {name:<12}{'no reading yet':>22}   {', '.join(marks)}".rstrip())
+            continue
+        five, five_reset = window_text(reading, "five_hour", now)
+        week, week_reset = window_text(reading, "seven_day", now)
+        taken = reading.get("at")
+        age = until(now - taken / 1000) + " ago" if isinstance(taken, (int, float)) else "-"
+        line = f"{'*' if name == start else ' '} {name:<12}{five:>8}{five_reset:>12}{week:>8}{week_reset:>12}{age:>14}"
+        print(f"{line}   {', '.join(marks)}".rstrip())
+    print("* new sessions start here. Figures are each account's last reading, from the sessions that ran on it.")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="cca-usage")
+    sub = parser.add_subparsers(dest="command", required=True)
+    shown = sub.add_parser("status")
+    shown.add_argument("--root", required=True)
+    shown.add_argument("--table", required=True)
+    shown.add_argument("--start", default="")
+    spare = sub.add_parser("spare")
+    spare.add_argument("--root", required=True)
+    spare.add_argument("name")
+    args = parser.parse_args()
+    if args.command == "status":
+        return status(args.root, args.table, args.start)
+    return 0 if args.name in spares(args.root) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
