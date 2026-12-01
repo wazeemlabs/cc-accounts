@@ -24,6 +24,7 @@ import { demandPerHour, sessionTokens, spendShares } from './spend'
 import { accountStates, liveSessions, ownContext, ownReading, readReading, writeReading, type LiveSession } from './survey'
 import { dropSwitch, requestSwitch, type Exit, type SwitchState } from './switching'
 import { save } from './saved'
+import { readSpares } from './spare'
 import {
   ACCOUNT_FAILURES,
   accountStatus,
@@ -34,6 +35,7 @@ import {
   POLICY,
   waitsForReset,
   soonerTarget,
+  spareTarget,
   spreadTarget,
   startAccount,
   tightWindow,
@@ -65,6 +67,7 @@ export async function candidates(
       load: load.get(state.account.name) ?? 0,
       units: state.units,
       blockedUntil: await blockedUntil($, ctx.root, state.account.name, family, knownOf(state.reading)),
+      ...(state.spare === undefined ? {} : { spare: true, ...(state.spare.cap === undefined ? {} : { cap: state.spare.cap }) }),
     })),
   )
 }
@@ -194,7 +197,8 @@ async function planMove(
   const now = await $.clock.now()
   const reading = await ownReading($, from)
   const stop = again ?? (stopped ? stopOf(await turnFailure($, ctx), windowAtLimit(reading, now)) : undefined)
-  const full = fullWindow(reading, now)
+  const cap = (await readSpares($, ctx.root)).get(from)?.cap
+  const full = fullWindow(reading, now, cap)
   const tight = tightWindow(reading, now)
   // Room again: what a session that cannot move told of is over.
   if (stop === undefined && full === undefined) {
@@ -207,7 +211,7 @@ async function planMove(
   // print run ends with its turn, and a timer would hold its process.
   state.waiting = state.interactive || exit?.kind === 'stream' ? stop : undefined
   if (exit === undefined) {
-    await stranded($, state, ctx, from, reading, stop, full, now)
+    await stranded($, state, ctx, from, reading, stop, full, now, cap)
     return undefined
   }
   if (exit.kind === 'terminal' && !state.interactive) return undefined
@@ -226,7 +230,7 @@ async function planMove(
   }
   // `full ?? tight` is set whenever `stop` is not.
   const window = stop !== undefined && 'window' in stop ? stop.window : full ?? tight ?? 'five_hour'
-  if (stop === undefined && waitsForReset(reading, tight, now)) {
+  if (stop === undefined && waitsForReset(reading, tight, now, cap)) {
     $.ui.log(
       `cc-accounts: ${from}'s ${describeWindows(reading, now)}, but the ${windowName(window)} window resets within ` +
         `${POLICY.resetGraceMs / 60_000} minutes; staying.`,
@@ -253,7 +257,7 @@ async function planMove(
     : heavier !== undefined
       ? `${from}'s ${describeWindows(reading, now)}, and ${projectName(heavier.folder)} (priority ${heavier.weight}) on it outweighs ` +
         `this project (priority ${mine.weight})`
-      : `${from}'s ${describeWindows(reading, now)}`
+      : `${from}'s ${describeWindows(reading, now)}${capNote(reading, full, cap, now)}`
   if (target === undefined) {
     // Making room is a courtesy: with nowhere better to go, the session stays quietly.
     if (heavier === undefined) $.ui.log(`cc-accounts: ${why}, and no other account has room to move to.`)
@@ -261,6 +265,13 @@ async function planMove(
   }
   state.waiting = undefined
   return { from, target, exit, force: stop !== undefined, stop, why }
+}
+
+// Why a window below the leave line is full: the cap the person set on the
+// account's week, said after its windows (`, at its 50% cap`).
+function capNote(reading: Reading | undefined, full: string | undefined, cap: number | undefined, now: number): string {
+  const capOnly = full === 'seven_day' && cap !== undefined && percentNow(reading, 'seven_day', now) < POLICY.leave.seven_day!
+  return capOnly ? `, at its ${cap}% cap` : ''
 }
 
 // How often a session its account stopped, with nowhere to go, checks again.
@@ -319,10 +330,11 @@ async function stranded(
   stop: Stop | undefined,
   full: string | undefined,
   now: number,
+  cap: number | undefined,
 ): Promise<void> {
   if (stop === undefined && full === undefined) return
   const window = stop !== undefined && 'window' in stop ? stop.window : full ?? 'five_hour'
-  if (stop === undefined && waitsForReset(reading, undefined, now)) return
+  if (stop === undefined && waitsForReset(reading, undefined, now, cap)) return
   const failed = stop !== undefined && 'error' in stop ? stop.error : undefined
   const told = failed !== undefined ? `${from} ${failed}` : `${from} ${window} ${reading?.windows[window]?.resetsAt ?? ''}`
   if (state.stranded === told) return
@@ -334,7 +346,9 @@ async function stranded(
   const arriving = weightOf(priorities, await $.session.root()).weight * (shares.get(await $.session.id()) ?? 1)
   const target = chooseTarget(from, options, now, stop === undefined ? POLICY.take : POLICY.leave, undefined, arriving)
   const desktop = await inDesktopApp($)
-  const why = failed !== undefined ? `${from} failed the last turn (${failed})` : `${from}'s ${describeWindows(reading, now)}`
+  const why = failed !== undefined
+    ? `${from} failed the last turn (${failed})`
+    : `${from}'s ${describeWindows(reading, now)}${capNote(reading, full, cap, now)}`
   const cause = desktop
     ? 'the Claude desktop app runs it on the account the app is signed in to'
     : 'cca did not start it, so nothing would reopen it on another account'
@@ -395,15 +409,18 @@ async function soonerPlan(
   // This session's own reading is fresher than its account's file; before
   // its first response it has none, and its account's saved one stands in.
   const own = options.find(option => option.name === from)
-  const current = { name: from, reading: reading ?? own?.reading, load: own?.load ?? 0, units: own?.units ?? 1 }
-  const sooner = soonerTarget(current, options, now, arriving, await demandPerHour($, ctx.root, options, now))
-  const target = sooner ?? spreadTarget(current, options, now, arriving)
+  const current: Candidate = { ...own, name: from, reading: reading ?? own?.reading, load: own?.load ?? 0, units: own?.units ?? 1 }
+  const usual = spareTarget(current, options, now, arriving)
+  const sooner = usual === undefined ? soonerTarget(current, options, now, arriving, await demandPerHour($, ctx.root, options, now)) : undefined
+  const target = usual ?? sooner ?? spreadTarget(current, options, now, arriving)
   if (target === undefined) return undefined
-  const why = sooner !== undefined
-    ? `${target}'s week resets at ${utcMinute(weekEnds(options.find(option => option.name === target)?.reading, now))} UTC, ` +
-      `well before ${from}'s, and has room it would lose`
-    : `the sessions working on ${from} would fill its 5-hour window, which is at ` +
-      `${percentNow(reading, 'five_hour', now)}%, and ${target} has room`
+  const why = usual !== undefined
+    ? `${from} is kept spare and ${target} has room`
+    : sooner !== undefined
+      ? `${target}'s week resets at ${utcMinute(weekEnds(options.find(option => option.name === target)?.reading, now))} UTC, ` +
+        `well before ${from}'s, and has room it would lose`
+      : `the sessions working on ${from} would fill its 5-hour window, which is at ` +
+        `${percentNow(reading, 'five_hour', now)}%, and ${target} has room`
   return { from, target, exit, force: false, stop: undefined, why }
 }
 

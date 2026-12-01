@@ -13,6 +13,7 @@ export type Ask =
   | { kind: 'default'; name: string }
   | { kind: 'priority'; weight: string | undefined; folder: string | undefined }
   | { kind: 'budget'; points: string | undefined; folder: string | undefined }
+  | { kind: 'spare'; name: string | undefined; cap: string | undefined }
   | { kind: 'help' }
 
 export const USAGE =
@@ -24,7 +25,8 @@ export const USAGE =
   '/account close <session name or id> [now] (end another session; now ends one that is working), ' +
   '/account close stale (end every session idle for over a day that runs nothing), ' +
   '/account priority [<weight> [<folder>]] (how much a project matters; this one by default), ' +
-  '/account budget [<points a day> [<folder>]] (what a project may spend each UTC day; 0 removes it)'
+  '/account budget [<points a day> [<folder>]] (what a project may spend each UTC day; 0 removes it), ' +
+  '/account spare [<name> [<cap %> | off]] (use an account only when the others are full, and never past the cap)'
 
 export function parseTable(text: string): Account[] {
   return text
@@ -61,6 +63,7 @@ export function parseAsk(args: string): Ask {
     const rest = folder === '' ? undefined : folder
     return first === 'priority' ? { kind: 'priority', weight: second, folder: rest } : { kind: 'budget', points: second, folder: rest }
   }
+  if (first === 'spare') return rest.length > 1 ? { kind: 'help' } : { kind: 'spare', name: second, cap: rest[0] }
   if (second === undefined) {
     if (first === 'default') return { kind: 'help' }
     if (first === 'sessions') return { kind: 'sessions' }
@@ -155,17 +158,19 @@ function loginField(configText: string, field: 'emailAddress' | 'accountUuid'): 
   }
 }
 
-// `use`: the account's last usage reading (`5h 42%, week 10%`), '' for none.
+// `use`: the account's last usage reading (`5h 42%, week 10%`), '' for none;
+// `spare`: `spare` or `spare, cap 50%` for an account kept spare, else ''.
 // `start`: where new sessions start: the default, unless it is low on room or
 // another account's week with room resets sooner.
 export function formatList(
-  rows: readonly { account: Account; email: string | undefined; use: string }[],
+  rows: readonly { account: Account; email: string | undefined; use: string; spare: string }[],
   current: string | undefined,
   defaultName: string | undefined,
   start: string | undefined,
 ): string {
-  const lines = rows.map(({ account, email, use }) => {
+  const lines = rows.map(({ account, email, use, spare }) => {
     const marks = [
+      spare,
       account.name === current ? 'this session' : '',
       account.name === start ? 'new sessions' : '',
       account.name === defaultName && defaultName !== start ? 'default, passed over' : '',

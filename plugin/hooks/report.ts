@@ -7,7 +7,8 @@ import type { Context } from './context'
 import { holdsOf, knownOf } from './failures'
 import { projectName, readPriorities, weightOf, DEFAULT_WEIGHT, type Priorities } from './priorities'
 import { accountStates, liveSessions, type AccountState, type LiveSession } from './survey'
-import { percentNow, POLICY, windowAtLimit, windowName, type Reading } from './usage'
+import { describeSpare } from './spare'
+import { capped, percentNow, POLICY, windowAtLimit, windowName, type Reading } from './usage'
 import { budgetLines, currentPlan, projectOf, readBudgetsInForce, type Plan } from './budgets'
 
 export type ReportInput = {
@@ -46,7 +47,7 @@ export type Totals = { accounts: number; free: Record<string, number>; beforeMov
 // Free room over the accounts that can serve a session now (signed in,
 // measured, with no window spent and no hold on the whole account), in Max
 // 5x plans; and how much of it is left before sessions move off (the leave
-// line).
+// line, or a spare account's cap, which the account's row names).
 export function totals(input: ReportInput): Totals {
   const found: Totals = { accounts: 0, free: { five_hour: 0, seven_day: 0 }, beforeMoves: { five_hour: 0, seven_day: 0 } }
   for (const { state, holds } of input.accounts) {
@@ -54,10 +55,11 @@ export function totals(input: ReportInput): Totals {
     if (state.email === undefined || reading === undefined || windowAtLimit(reading, input.now) !== undefined) continue
     if (holds.some(hold => hold.scope === 'account')) continue
     found.accounts += 1
+    const leave = capped(POLICY.leave, state.spare?.cap)
     for (const kind of Object.keys(found.free)) {
       const used = percentNow(reading, kind, input.now)
       found.free[kind]! += (units * (100 - used)) / 100
-      found.beforeMoves[kind]! += (units * Math.max(0, POLICY.leave[kind]! - used)) / 100
+      found.beforeMoves[kind]! += (units * Math.max(0, leave[kind]! - used)) / 100
     }
   }
   return found
@@ -83,6 +85,7 @@ function accountLine(input: ReportInput, row: ReportInput['accounts'][number]): 
     live.length === load ? `${live.length}` : `${live.length} (load ${load})`,
     ...holds.map(hold => `${hold.scope === 'account' ? 'held' : `${hold.scope} held`} ${untilText(hold.until, input.now)}`),
     state.sized ? '' : 'plan size unknown, counted as one Max 5x',
+    describeSpare(state.spare),
     name === input.current ? '← this session' : '',
     name === input.startName ? '← new sessions' : '',
     name === input.defaultName && input.defaultName !== input.startName ? '← default, passed over' : '',

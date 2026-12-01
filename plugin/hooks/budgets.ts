@@ -16,7 +16,7 @@ import { nearestFolder, normalizeFolder, projectName, readPriorities, weightOf, 
 import { CALIBRATION_DAYS, DAY_MS, dayOf, readSpend, tokensPerPoint, type Spend } from './spend'
 import { accountStates, liveSessions, type AccountState, type LiveSession } from './survey'
 import type { Context } from './context'
-import { percentNow, POLICY } from './usage'
+import { capped, percentNow, POLICY } from './usage'
 
 export type Budgets = ReadonlyMap<string, number>
 
@@ -135,14 +135,16 @@ export function projectOf(budgets: Budgets, priorities: Priorities, cwd: string)
 }
 
 // The points an account can give in the next day: its room below the leave
-// line spread evenly until its week resets, and a fresh week's share after
-// that; a plan's steady share (99 points a week) when it has no reading.
+// line (or the cap the person set on it, spare.ts) spread evenly until its
+// week resets, and a fresh week's share after that; a plan's steady share (99
+// points a week, or its cap's) when it has no reading.
 export function dailySupplyOf(state: AccountState, now: number): number {
-  const steady = (POLICY.leave.seven_day! / 7) * state.units
+  const leave = capped(POLICY.leave, state.spare?.cap).seven_day!
+  const steady = (leave / 7) * state.units
   if (state.email === undefined) return 0
   const { reading } = state
   if (reading === undefined || reading.windows.seven_day === undefined) return steady
-  const room = Math.max(0, POLICY.leave.seven_day! - percentNow(reading, 'seven_day', now)) * state.units
+  const room = Math.max(0, leave - percentNow(reading, 'seven_day', now)) * state.units
   const resetsAt = reading.windows.seven_day.resetsAt
   const resets = resetsAt === undefined ? NaN : Date.parse(resetsAt)
   const until = Number.isNaN(resets) ? WEEK_MS : Math.max(0, resets - now)

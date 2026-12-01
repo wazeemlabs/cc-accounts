@@ -6,6 +6,7 @@
 import type { EngineInterface } from 'claude-code'
 import { configFileOf, emailIn, tierIn, unitsOfTier, type Account } from './accounts'
 import { run, writeAtomic, type Context } from './context'
+import { readSpares, type Spare } from './spare'
 import { formatReading, parseReading, readingOf, type Reading } from './usage'
 
 export function usageFile(root: string, account: string): string {
@@ -132,17 +133,19 @@ export function activeOf(status: unknown, since: unknown, now: number): boolean 
 }
 
 // One account as every session sees it: who it is signed in as, how big its
-// plan is in Max 5x plans (1 when the tier is unknown, `sized` false), and
-// its last reading.
+// plan is in Max 5x plans (1 when the tier is unknown, `sized` false), its
+// last reading, and whether the person keeps it spare (spare.ts).
 export type AccountState = {
   account: Account
   email: string | undefined
   units: number
   sized: boolean
   reading: Reading | undefined
+  spare?: Spare
 }
 
 export async function accountStates($: EngineInterface, ctx: Context): Promise<AccountState[]> {
+  const spares = await readSpares($, ctx.root)
   return Promise.all(
     ctx.accounts.map(async account => {
       const file = configFileOf(account, ctx.home)
@@ -155,6 +158,7 @@ export async function accountStates($: EngineInterface, ctx: Context): Promise<A
         units: units ?? 1,
         sized: units !== undefined,
         reading: await readReading($, ctx.root, account.name),
+        ...(spares.has(account.name) ? { spare: spares.get(account.name)! } : {}),
       }
     }),
   )

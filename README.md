@@ -98,6 +98,19 @@ A project without a weight counts as 1, and a folder inside a weighted one takes
 
 The weights are kept in `~/.claude-shared/accounts/priorities.json`, which every session and account reads.
 
+### Accounts to use less
+
+To use one account less, for example one you share with other work, keep it spare:
+
+```
+/account spare levoro        use levoro only when no other account has room
+/account spare levoro 50     the same, and never past 50% of its week
+/account spare               show the spare accounts
+/account spare levoro off    use levoro as usual again
+```
+
+A spare account is the last resort. No session starts or moves there while another account has room, even when its week resets first. A session already on it moves to another account at the end of a turn once one has room below the take line (70% of five hours, 97% of the week); until then it stays, so it does not move back and forth. With a cap, the account counts as full once its week reaches the cap: sessions on it leave for any account with room, and no session moves or starts there, even when every other account is full. A session already on it with nowhere to go stays and says so in its log. When the spare account is the default, new sessions start on another account. The cap also bounds what the account adds to the day's supply for budgets and what `/account usage` counts as free before moves. The settings are kept in `~/.claude-shared/accounts/spare.json`.
+
 ### Budgets, so every project lasts the week
 
 Weights decide who gets an account's room; budgets decide how much each project may spend in a day, so that one project cannot use up the week before another has had its share. A budget is in points, one percent of a Max 5x week, per UTC day:
@@ -204,6 +217,7 @@ Your accounts and conversations stay where they are.
 | `/account usage` | In Claude Code: what is free on every account, when it resets, and where each project's sessions run. |
 | `/account priority [<weight> [<folder>]]` | In Claude Code: show the project weights, or set this project's (or a folder's). |
 | `/account budget [<points a day> [<folder>]]` | In Claude Code: show every project's budget and spend today, or set this project's (or a folder's); 0 removes it. |
+| `/account spare [<name> [<cap %> \| off]]` | In Claude Code: show the spare accounts, keep one spare (used only when the others are full, and never past the cap), or use it as usual again. |
 
 Environment variables: `CCA_BALANCE=off` stops sessions moving off accounts that are nearly spent, `CCA_BUDGET=off` stops sessions being parked over budget, `CCA_PRUNE=off` stops conversations being pruned to their last compaction and newest images, `CCA_TRUST_SYNC=off` stops folder trust syncing, and `CCA_MCP_SYNC=off` stops cca moving user MCP servers into the shared file and syncing per-project ones. `CCA_TOKEN_STORE=keychain` or `file` picks where `cca token` keeps a token. `CCA_ROOT` and `CCA_SHARED` move cc-accounts' own folders (by default `~/.claude-shared/accounts` and `~/.claude-shared`). For the installer, `CCA_REF=v0.1.1` installs a given release and `CCA_HOME` changes where it installs.
 

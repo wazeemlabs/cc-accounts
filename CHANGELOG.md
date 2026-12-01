@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.27.0 (2026-12-01)
+
+- An account can be kept spare, for one you want used less. `/account spare levoro` makes levoro the last resort: no session starts or moves there while another account has room, a week resetting there first no longer draws sessions to it, and a session on it moves to another account at the end of a turn once one has room below the take line. `/account spare levoro 50` adds a cap: once levoro's week reaches 50%, sessions on it leave for any account with room, and no session moves or starts there, even when every other account is full. A spare default gives way too, so new sessions start elsewhere. The cap also bounds what the account supplies to project budgets and what `/account usage` counts as free before moves. `/account spare` lists the spare accounts, and `/account spare levoro off` uses levoro as usual again. The settings are kept in `spare.json`.
+
 ## 0.26.0 (2026-11-24)
 
 - An account whose limit was reset is found without anyone telling cc-accounts. A reading comes only from a session running on its account, so an account every session had left kept its last one until the reset that reading named. When its limits were reset sooner from the account itself, it still read "week 100%", and every session stayed on spent accounts until one was moved there by hand. A session that must leave its account and finds no room now asks each account that reads full: one short request on it through cca. Claude Code refuses the request on a spent account before any model runs, so asking a full account costs nothing, and the reply renews the account's reading either way. An account is asked at most once in ten minutes, by whichever session gets there first.

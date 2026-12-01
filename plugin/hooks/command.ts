@@ -12,6 +12,7 @@ import { save } from './saved'
 import { closeCommand } from './close'
 import { openDashboard } from './dashboard'
 import { formatSessions, gatherSessions } from './sessions'
+import { describeSpare, parseCap, readSpares, setSpare } from './spare'
 import { readReading } from './survey'
 import { afterOf, describeEnding, describeWait, dropSwitch, leadOf, requestSwitch, type SwitchState } from './switching'
 import { describeUse } from './usage'
@@ -35,11 +36,13 @@ export async function accountCommand($: EngineInterface, args: string, state: Sw
 
   if (ask.kind === 'list') {
     const now = await $.clock.now()
+    const spares = await readSpares($, ctx.root)
     const rows = await Promise.all(
       ctx.accounts.map(async account => ({
         account,
         email: await emailOf($, account, ctx.home),
         use: describeUse(await readReading($, ctx.root, account.name), now),
+        spare: describeSpare(spares.get(account.name)),
       })),
     )
     const preferred = await defaultName($, ctx)
@@ -112,6 +115,8 @@ export async function accountCommand($: EngineInterface, args: string, state: Sw
     }
   }
 
+  if (ask.kind === 'spare') return { text: await spareCommand($, ctx, ask.name, ask.cap) }
+
   const target = ctx.accounts.find(account => account.name === ask.name)
   if (target === undefined) {
     return { text: `No account named ${ask.name}. Accounts: ${ctx.accounts.map(a => a.name).join(', ')}.` }
@@ -176,4 +181,41 @@ export async function accountCommand($: EngineInterface, args: string, state: Sw
       `Then ${afterOf(asked.exit, target.name)}${signIn}\n` +
       `To switch now and stop ${count === 1 ? 'it' : 'them'}, type /account ${target.name} now.${stay}`,
   }
+}
+
+const SPARE_RULE =
+  'A spare account takes sessions only when no other account has room, and a session on it moves to another ' +
+  'account at the end of a turn once one has room.'
+
+// /account spare: list the accounts kept spare, keep one spare (with a cap on
+// its week), or use it as usual again (`off`). Where new sessions start is
+// worked out again at once, so cca follows the change.
+async function spareCommand($: EngineInterface, ctx: Context, name: string | undefined, capText: string | undefined): Promise<string> {
+  if (name === undefined) {
+    const set = [...(await readSpares($, ctx.root)).entries()]
+    if (set.length === 0) return 'No account is kept spare. Keep one spare with /account spare <name> [<cap %>].'
+    return [
+      'Kept spare:',
+      ...set.map(([account, spare]) => `  ${account.padEnd(12)}${spare.cap === undefined ? 'no cap' : `cap ${spare.cap}% of its week`}`),
+      SPARE_RULE,
+      'Use one as usual again with /account spare <name> off.',
+    ].join('\n')
+  }
+  if (!ctx.accounts.some(account => account.name === name)) {
+    return `No account named ${name}. Accounts: ${ctx.accounts.map(a => a.name).join(', ')}.`
+  }
+  if (capText === 'off') {
+    await setSpare($, ctx.root, name, undefined)
+    await startOrDefault($, ctx, await defaultName($, ctx))
+    return `${name} is used as usual again.`
+  }
+  const cap = capText === undefined ? undefined : parseCap(capText)
+  if (capText !== undefined && cap === undefined) return 'A cap is a percentage of the week above 0 and below 100, such as 50; off uses the account as usual again.'
+  await setSpare($, ctx.root, name, cap === undefined ? {} : { cap })
+  const start = await startOrDefault($, ctx, await defaultName($, ctx))
+  const capLine = cap === undefined
+    ? ''
+    : ` Once its week reaches ${cap}%, sessions on it leave for any account with room and no session goes there, even when every other account is full.`
+  const startLine = start === name ? ` No other account has room now, so new sessions still start on ${name}.` : ''
+  return `${name} is kept spare. ${SPARE_RULE}${capLine}${startLine}`
 }

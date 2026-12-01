@@ -17,14 +17,17 @@ export type Reading = { account: string; at: number; windows: Record<string, Win
 // One account a session could move to: its last reading, the summed weights
 // of the live sessions already on it (`load`: each counts by its project's
 // priority, 1 unless set), how big its plan is in Max 5x plans (`units`),
-// and, after an API call on it failed for a reason of the account's, until
-// when sessions keep off it (`blockedUntil`).
+// after an API call on it failed for a reason of the account's, until
+// when sessions keep off it (`blockedUntil`), and whether the person keeps it
+// spare (`spare`, spare.ts), with the weekly percentage it stops at (`cap`).
 export type Candidate = {
   name: string
   reading: Reading | undefined
   load: number
   units: number
   blockedUntil?: number
+  spare?: boolean
+  cap?: number
 }
 
 const HOUR_MS = 3_600_000
@@ -159,16 +162,25 @@ export function percentNow(reading: Reading | undefined, kind: string, now: numb
   return length !== undefined && now - reading.at >= length ? 0 : window.percentUsed
 }
 
-// The window that makes a session leave its account, or undefined.
-export function fullWindow(reading: Reading | undefined, now: number): string | undefined {
-  return Object.keys(POLICY.leave).find(kind => percentNow(reading, kind, now) >= POLICY.leave[kind]!)
+// `bar` on an account capped at `cap` percent of its week (spare.ts): its
+// weekly line no higher than the cap.
+export function capped(bar: Readonly<Record<string, number>>, cap: number | undefined): Record<string, number> {
+  return cap === undefined || bar.seven_day === undefined ? { ...bar } : { ...bar, seven_day: Math.min(bar.seven_day, cap) }
 }
 
-// Whether every window at or past its leave line, or `tight` when none is,
-// resets within the grace period: staying for one is no use while another
-// stays full.
-export function waitsForReset(reading: Reading | undefined, tight: string | undefined, now: number): boolean {
-  const full = Object.keys(POLICY.leave).filter(kind => percentNow(reading, kind, now) >= POLICY.leave[kind]!)
+// The window that makes a session leave its account, or undefined. `cap`:
+// the account's weekly cap, when the person set one.
+export function fullWindow(reading: Reading | undefined, now: number, cap?: number): string | undefined {
+  const leave = capped(POLICY.leave, cap)
+  return Object.keys(leave).find(kind => percentNow(reading, kind, now) >= leave[kind]!)
+}
+
+// Whether every window at or past its leave line (`cap` lowering the week's),
+// or `tight` when none is, resets within the grace period: staying for one is
+// no use while another stays full.
+export function waitsForReset(reading: Reading | undefined, tight: string | undefined, now: number, cap?: number): boolean {
+  const leave = capped(POLICY.leave, cap)
+  const full = Object.keys(leave).filter(kind => percentNow(reading, kind, now) >= leave[kind]!)
   const kinds = full.length > 0 ? full : tight === undefined ? [] : [tight]
   return kinds.length > 0 && kinds.every(kind => resetsSoon(reading, kind, now))
 }
@@ -198,10 +210,11 @@ export function windowAtLimit(reading: Reading | undefined, now: number): string
 const UNMEASURED_PERCENT = POLICY.take.five_hour! - 1
 
 // Whether `candidate` can take a session now: not held off after a failure,
-// and every window below `bar`.
+// and every window below `bar`, its week below its cap too.
 function fits(candidate: Candidate, now: number, bar: Readonly<Record<string, number>>): boolean {
   if (candidate.blockedUntil !== undefined && now < candidate.blockedUntil) return false
-  return Object.keys(bar).every(kind => percentNow(candidate.reading, kind, now) < bar[kind]!)
+  const line = capped(bar, candidate.cap)
+  return Object.keys(line).every(kind => percentNow(candidate.reading, kind, now) < line[kind]!)
 }
 
 // When the account's week resets, the moment its room is lost; Infinity when
@@ -234,7 +247,8 @@ export function hasRoom(candidate: Candidate, now: number, bar: Readonly<Record<
 
 // The account to move to, or undefined when none has room below `bar`
 // (POLICY.take for a planned move, POLICY.leave for a stopped turn's):
-// accounts whose working sessions leave room (hasRoom) before those without;
+// accounts the person uses as usual before spare ones (spare.ts), whatever
+// the rest of the order; then accounts whose working sessions leave room (hasRoom) before those without;
 // among them the one whose week resets first, its room being lost first;
 // among accounts whose weeks reset together, `preferred` if it is one of
 // them, else the one with the most five-hour room after counting the load
@@ -248,11 +262,12 @@ export function chooseTarget(
   preferred?: string,
   arriving = 0,
 ): string | undefined {
-  let best: { name: string; roomy: boolean; ends: number; first: boolean; score: number } | undefined
+  let best: { name: string; spare: boolean; roomy: boolean; ends: number; first: boolean; score: number } | undefined
   for (const candidate of candidates) {
     if (candidate.name === current || !fits(candidate, now, bar)) continue
     const option = {
       name: candidate.name,
+      spare: candidate.spare === true,
       roomy: hasRoom(candidate, now, bar, arriving),
       ends: weekEnds(candidate.reading, now),
       first: candidate.name === preferred,
@@ -263,21 +278,30 @@ export function chooseTarget(
   return best?.name
 }
 
-type Ranked = { roomy: boolean; ends: number; first: boolean; score: number }
+type Ranked = { spare: boolean; roomy: boolean; ends: number; first: boolean; score: number }
 
 function better(option: Ranked, best: Ranked): boolean {
+  if (option.spare !== best.spare) return !option.spare
   if (option.roomy !== best.roomy) return option.roomy
   if (option.ends !== best.ends) return option.ends < best.ends
   if (option.first !== best.first) return option.first
   return option.score < best.score
 }
 
+// Any window below this fits: what is left when no account has room.
+const ANY: Readonly<Record<string, number>> = { five_hour: Infinity, seven_day: Infinity }
+
 // The account a new session should start on, a new session being a planned
 // arrival: the one a planned move would take, the default (`preferred`)
 // winning among accounts whose weeks reset together; else the one a stopped
-// turn would; else the default, when no account has room.
+// turn would; else the default, when no account has room. A spare default
+// (spare.ts) gives way then too, to the best account the person uses as
+// usual, so a full week does not send new sessions to the account kept spare.
 export function startAccount(preferred: string | undefined, candidates: readonly Candidate[], now: number): string | undefined {
-  return chooseTarget('', candidates, now, POLICY.take, preferred) ?? chooseTarget('', candidates, now, POLICY.leave, preferred) ?? preferred
+  const chosen = chooseTarget('', candidates, now, POLICY.take, preferred) ?? chooseTarget('', candidates, now, POLICY.leave, preferred)
+  if (chosen !== undefined) return chosen
+  if (candidates.find(candidate => candidate.name === preferred)?.spare !== true) return preferred
+  return chooseTarget('', candidates.filter(candidate => candidate.spare !== true), now, ANY) ?? preferred
 }
 
 // The points left in the account's week, a point being one percent of a
@@ -325,6 +349,8 @@ export function soonerTarget(
   const found = candidates.find(candidate => candidate.name === target)
   // Without room for this session the target's five-hour window would stop it.
   if (found === undefined || !hasRoom(found, now, POLICY.take, arriving)) return undefined
+  // A spare account's room is the person's to keep: it is not lost.
+  if (found.spare === true) return undefined
   if (!weekAtRisk(found, candidates, now, demandPerHour)) return undefined
   const ends = weekEnds(found.reading, now)
   // A week with no known reset loses nothing that moving would save.
@@ -341,6 +367,19 @@ export function spreadTarget(current: Candidate, candidates: readonly Candidate[
   if (current.reading === undefined || projected(current, now) < POLICY.leave.five_hour!) return undefined
   const target = chooseTarget(current.name, candidates, now, POLICY.take, undefined, arriving)
   const found = candidates.find(candidate => candidate.name === target)
+  return found !== undefined && hasRoom(found, now, POLICY.take, arriving) ? target : undefined
+}
+
+// An account the person uses as usual, with room (hasRoom), which a session
+// on a spare account should move to at a turn's end; undefined when the
+// session's account is not spare or no other account has room. A session that
+// went to a spare account because the others were full stays until one has
+// room below the take line, so it does not move back and forth.
+export function spareTarget(current: Candidate, candidates: readonly Candidate[], now: number, arriving = 1): string | undefined {
+  if (current.spare !== true) return undefined
+  const usual = candidates.filter(candidate => candidate.spare !== true)
+  const target = chooseTarget(current.name, usual, now, POLICY.take, undefined, arriving)
+  const found = usual.find(candidate => candidate.name === target)
   return found !== undefined && hasRoom(found, now, POLICY.take, arriving) ? target : undefined
 }
 
