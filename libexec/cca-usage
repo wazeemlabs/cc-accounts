@@ -3,6 +3,7 @@
 
   cca-usage status --root R --table T --start NAME   every account's last usage
   cca-usage spare --root R NAME                       exit 0 when NAME is kept spare
+  cca-usage spent --root R NAME                       exit 0 when NAME's last reading has a window used up
 
 The plugin writes these files (plugin/hooks/survey.ts for usage/<account>.json,
 plugin/hooks/spare.ts for spare.json); this reads them by the same rules: a
@@ -70,6 +71,19 @@ def percent_now(reading, kind, now):
     return 0 if now - taken >= WINDOW_SECONDS[kind] else window["percentUsed"]
 
 
+def spent(root, name):
+    """Whether the account's last reading has a window at its limit that has not reset since.
+
+    Claude Code refuses a request on such an account before any model runs, so a run started
+    there fails at once. An account with no reading is not known to be spent.
+    """
+    reading = read_json(os.path.join(root, "usage", f"{name}.json"))
+    if not isinstance(reading, dict):
+        return False
+    now = time.time()
+    return any((percent_now(reading, kind, now) or 0) >= 100 for kind in WINDOW_SECONDS)
+
+
 def until(seconds):
     """`3d 4h`, `2h 9m`, `20m`, `-`, as /account usage writes how long until a reset."""
     minutes = int(seconds // 60)
@@ -127,9 +141,14 @@ def main():
     spare = sub.add_parser("spare")
     spare.add_argument("--root", required=True)
     spare.add_argument("name")
+    used_up = sub.add_parser("spent")
+    used_up.add_argument("--root", required=True)
+    used_up.add_argument("name")
     args = parser.parse_args()
     if args.command == "status":
         return status(args.root, args.table, args.start)
+    if args.command == "spent":
+        return 0 if spent(args.root, args.name) else 1
     return 0 if args.name in spares(args.root) else 1
 
 

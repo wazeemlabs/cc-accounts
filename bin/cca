@@ -18,8 +18,9 @@
 #                              unattended work); --remove goes back to /login
 #   cca <name> [claude args]   run Claude Code on <name>
 #   cca run [claude args]      run it on the account the resumed conversation last
-#                              used, else where new sessions start (what `claude`
-#                              runs after init)
+#                              used while it has room, else where new sessions
+#                              start (what `claude` runs after init)
+#   cca which [claude args]    the account `cca run` would pick, starting nothing
 #   cca uninstall              undo init's shell, settings and VS Code changes
 #   cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>
 #                              count one call a client outside Claude Code made
@@ -50,7 +51,7 @@ SHARED_STATE=(projects todos file-history sessions)
 MCP_FILE="$SHARED/mcp.json"
 # Linked from ~/.claude into every other account unless share.conf says otherwise.
 DEFAULT_SHARE=(settings.json CLAUDE.md agents commands keybindings.json)
-RESERVED=" init add use remove token run uninstall version help default usage priority now spend "
+RESERVED=" init add use remove token run uninstall version help default usage priority now spend which "
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # The plugin rewrites a conversation's record each time it starts, so a record
 # this old belongs to a conversation nobody has opened since; it then opens on
@@ -212,12 +213,26 @@ remember() {
     < <("$LIBEXEC/cca-keep-args" --remembered "$ROOT/models/$id" "$@")
 }
 
-# Which account a run with these args starts on.
+# Whether the account's last reading has a window used up (libexec/cca-usage).
+is_spent() {
+  python3 -I "$LIBEXEC/cca-usage" spent --root "$ROOT" "$1"
+}
+
+# Which account a run with these args starts on. A resumed conversation keeps
+# to the account it last ran on while that account can serve it. On a spent
+# one it starts where new sessions start: Claude Code refuses the first request
+# there, and a print run, which the plugin never moves, would just fail.
 choose() {
   local id; id="$(resume_id "$@")"
   if [[ -n "$id" && -s "$ROOT/by-session/$id" ]]; then
-    local recorded; recorded="$(head -1 "$ROOT/by-session/$id")"
-    if [[ -n "$(dir_of "$recorded")" ]]; then echo "$recorded"; return; fi
+    local recorded start; recorded="$(head -1 "$ROOT/by-session/$id")"
+    if [[ -n "$(dir_of "$recorded")" ]]; then
+      if is_spent "$recorded"; then
+        start="$(start_name)"
+        if [[ -n "$start" && "$start" != "$recorded" ]]; then echo "$start"; return; fi
+      fi
+      echo "$recorded"; return
+    fi
   fi
   if [[ -n "${CLAUDE_ACCOUNT:-}" && -n "$(dir_of "$CLAUDE_ACCOUNT")" ]]; then
     echo "$CLAUDE_ACCOUNT"; return
@@ -452,6 +467,12 @@ case "${1:-}" in
     fi
     ;;
   run) shift; launch "$(choose "$@")" "$@" ;;
+  # The account `cca [name] <claude options>` would run on, starting nothing:
+  # for a caller that runs Claude Code itself and must know where it went.
+  which)
+    shift
+    if [[ -n "${1:-}" && -n "$(dir_of "$1")" ]]; then echo "$1"; else choose "$@"; fi
+    ;;
   spend)
     shift
     usage="usage: cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>"

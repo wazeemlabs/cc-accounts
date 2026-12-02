@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.29.0 (2026-12-02)
+
+- A resumed conversation whose account is spent starts where new sessions start. Until now `--resume` always went back to the account the conversation last ran on, so a print run there (a script, or the WhatsApp gateway's runner) failed at once, and nothing moved it, since the plugin moves only sessions that stay open. An account counts as spent when its last reading has its five-hour window or its week at 100% and that window has not reset since. With no other account to go to, the resume stays where it was.
+- `cca which [claude options]` prints the account `cca run` with those options would start on, and starts nothing. A program that runs Claude Code through cca uses it to tell whether a run that failed would go to another account if tried again.
+
 ## 0.28.0 (2026-12-02)
 
 - `cca usage` shows every account's last five-hour and weekly use in a terminal: the figure now (a window that has reset since its reading shows as empty), when each window resets, how old the reading is, which accounts are spare, and where new sessions start. Inside Claude Code, `/account usage` still shows the fuller report.

@@ -55,7 +55,7 @@ A conversation you reopen starts the same way. A model picked in a session lasts
 - `/account <this session's account>` cancels a queued switch.
 - Scheduled wakeups (`/loop`, ScheduleWakeup, CronCreate) are not waited for. Claude Code restores them when the conversation reopens on the other account.
 
-`claude --resume` opens a conversation on the account it last ran on.
+`claude --resume` opens a conversation on the account it last ran on, unless that account is spent (its last reading has a window at 100%); then it opens where new sessions start.
 
 ## Staying under the usage limits
 
@@ -205,6 +205,7 @@ Your accounts and conversations stay where they are.
 | `cca <name> [claude options]` | Run Claude Code on `<name>`. |
 | `cca add <name> [folder]` | Add an account. Its folder defaults to `~/.claude-<name>`. Running it again for an account relinks what it shares. |
 | `cca use <name>` | Start new sessions on `<name>` while it has room and no other account's week with room resets sooner. |
+| `cca which [claude options]` | The account `cca run` with those options would start on, starting nothing. For programs that run Claude Code through cca, such as a runner retrying a print run that its account refused. |
 | `cca usage` | Every account's last five-hour and weekly use, when each resets, how old the reading is, and which accounts are spare. |
 | `cca remove <name>` | Stop using `<name>`, for a plan that ended: no session starts or moves there. Its folder and login stay, so `cca add <name> <folder>` brings it back. |
 | `cca token <name>` | Run `<name>` on a long-lived token: run `claude setup-token` signed in to that account, then paste the token here (it is not shown). For unattended work, since a `/login` ends after a while and such a session can only make model requests. `cca token <name> --remove` goes back to `/login`. |

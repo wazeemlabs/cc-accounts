@@ -82,6 +82,62 @@ echo 1 > "$CCA_ROOT/by-session/$ID"
 "$CCA" run --resume "$ID"
 check "a resumed conversation keeps to the account it last ran on" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
 
+# A resume is held to its account only while that account can serve it: a
+# print run on a spent account fails before any model runs, and nothing would
+# move it (2026-12-02, the WhatsApp gateway's runner).
+spent_reading() { # account, five-hour percent, week percent
+  mkdir -p "$CCA_ROOT/usage"
+  printf '{"account":"%s","at":%s,"windows":{"five_hour":{"percentUsed":%s,"resetsAt":"2999-01-01T00:00:00.000Z"},"seven_day":{"percentUsed":%s,"resetsAt":"2999-01-01T00:00:00.000Z"}}}' \
+    "$1" "$(date +%s)000" "$2" "$3" > "$CCA_ROOT/usage/$1.json"
+}
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+"$CCA" run --resume "$ID"
+check "a resume whose account's five-hour window is spent starts where new sessions start" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 30 100
+"$CCA" run --resume "$ID"
+check "a resume whose account's week is spent starts where new sessions start" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 99 99
+"$CCA" run --resume "$ID"
+check "a resume whose account still has room keeps to it" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+mkdir -p "$CCA_ROOT/usage"
+printf '{"account":"1","at":1,"windows":{"five_hour":{"percentUsed":100,"resetsAt":"2001-01-01T00:00:00.000Z"}}}' > "$CCA_ROOT/usage/1.json"
+"$CCA" run --resume "$ID"
+check "a window that has reset since its reading does not count as spent" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 100
+"$CCA" run --resume "$ID"
+check "with no account to go to, a resume keeps to its spent account" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+check "which prints the account a run would start on, running nothing" \
+  "2|1|" "$("$CCA" which --resume "$ID")|$("$CCA" which 1 --resume "$ID" 2>&1 | tail -1)|$(cat "$LOG")"
+
+setup
+check "which with no options names where a new session starts" "1" "$("$CCA" which)"
+
 setup
 echo 2 > "$CCA_ROOT/start"
 out="$("$CCA")"
