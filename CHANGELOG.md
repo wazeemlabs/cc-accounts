@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.30.0 (2026-12-02)
+
+- An account where a run failed after its last usage reading counts as spent: the plugin's `blocked/<account>/` records cover the limits the readings do not show, such as a per-model weekly cap or a lost login. A resumed conversation no longer goes back to it while another account can be chosen.
+- A resume off a spent account no longer lands on another spent one. When the plugin's choice is stale (cca falls back to the default after an hour) or is itself spent, the resume takes the first account in the table that is not spent and not kept spare, else a spare one. With every account spent, it stays where it was.
+- `CCA_REMEMBER=off` stops cca adding a conversation's last model and effort to a resumed run, for a program that sets them itself. Without it, leaving them out could never mean Claude Code's own setting.
+
 ## 0.29.0 (2026-12-02)
 
 - A resumed conversation whose account is spent starts where new sessions start. Until now `--resume` always went back to the account the conversation last ran on, so a print run there (a script, or the WhatsApp gateway's runner) failed at once, and nothing moved it, since the plugin moves only sessions that stay open. An account counts as spent when its last reading has its five-hour window or its week at 100% and that window has not reset since. With no other account to go to, the resume stays where it was.

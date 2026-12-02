@@ -205,6 +205,9 @@ resume_id() {
 REMEMBERED=()
 remember() {
   REMEMBERED=("$@")
+  # A program that sets each run's model and effort itself (the WhatsApp runner) turns this off,
+  # so leaving them out means Claude Code's own setting, not the conversation's last.
+  [[ "${CCA_REMEMBER:-}" == off ]] && return 0
   local id; id="$(resume_id "$@")"
   [[ -n "$id" && -s "$ROOT/models/$id" ]] || return 0
   REMEMBERED=()
@@ -218,6 +221,20 @@ is_spent() {
   python3 -I "$LIBEXEC/cca-usage" spent --root "$ROOT" "$1"
 }
 
+# The first account in the table, other than $1, that is neither spent nor kept spare; else the
+# first other one that is not spent; else nothing.
+first_unspent() {
+  local name spare=""
+  for name in $(names); do
+    [[ "$name" == "$1" ]] && continue
+    is_spent "$name" && continue
+    if is_spare "$name"; then [[ -z "$spare" ]] && spare="$name"; continue; fi
+    echo "$name"; return 0
+  done
+  [[ -n "$spare" ]] && echo "$spare"
+  return 0
+}
+
 # Which account a run with these args starts on. A resumed conversation keeps
 # to the account it last ran on while that account can serve it. On a spent
 # one it starts where new sessions start: Claude Code refuses the first request
@@ -229,7 +246,12 @@ choose() {
     if [[ -n "$(dir_of "$recorded")" ]]; then
       if is_spent "$recorded"; then
         start="$(start_name)"
-        if [[ -n "$start" && "$start" != "$recorded" ]]; then echo "$start"; return; fi
+        # The plugin's choice can be an hour stale, or the default once it is; never go to a
+        # spent account from a spent one when the table has one that is not.
+        if [[ -z "$start" || "$start" == "$recorded" ]] || is_spent "$start"; then
+          start="$(first_unspent "$recorded")"
+        fi
+        if [[ -n "$start" ]]; then echo "$start"; return; fi
       fi
       echo "$recorded"; return
     fi

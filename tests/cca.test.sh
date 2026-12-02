@@ -126,7 +126,8 @@ setup
 echo 1 > "$CCA_ROOT/by-session/$ID"
 spent_reading 1 100 100
 "$CCA" run --resume "$ID"
-check "with no account to go to, a resume keeps to its spent account" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+check "with no fresh choice, a resume on a spent account goes to one with no reading yet, as the plugin would" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
 
 setup
 echo 2 > "$CCA_ROOT/start"
@@ -137,6 +138,47 @@ check "which prints the account a run would start on, running nothing" \
 
 setup
 check "which with no options names where a new session starts" "1" "$("$CCA" which)"
+
+# A failure the readings do not show (a per-model weekly cap, a lost login) is a
+# blocked/<account>/<scope>.json record from the plugin: newer than the account's
+# last reading, the account's latest news is a failure.
+blocked_record() { # account, scope, milliseconds
+  mkdir -p "$CCA_ROOT/blocked/$1"
+  printf '{"error":"rate_limit","at":%s}' "$3" > "$CCA_ROOT/blocked/$1/$2.json"
+}
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 10 10
+blocked_record 1 fable "$(( $(date +%s) + 60 ))000"
+"$CCA" run --resume "$ID"
+check "a run that failed after the account's last reading counts as spent" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+blocked_record 1 account 1000
+spent_reading 1 10 10
+"$CCA" run --resume "$ID"
+check "a failure older than the last reading does not" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 1 > "$CCA_ROOT/start"; age "$CCA_ROOT/start" 7200
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+"$CCA" run --resume "$ID"
+check "with the plugin's choice stale (the default, spent), a resume takes the first account that is not spent" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+spent_reading 2 100 100
+"$CCA" run --resume "$ID"
+check "with every account spent, a resume keeps to its own" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
 
 setup
 echo 2 > "$CCA_ROOT/start"
@@ -427,6 +469,12 @@ printf 'model claude-opus-5-5\neffort xhigh\n' > "$CCA_ROOT/models/$ID"
 "$CCA" run --resume "$ID"
 check "a resumed conversation starts on the model and effort it last ran on" \
   "dir=unset account=1 args=--model claude-opus-5-5 --effort xhigh --resume $ID" "$(cat "$LOG")"
+
+setup
+mkdir -p "$CCA_ROOT/models"
+printf 'model claude-opus-5-5\neffort xhigh\n' > "$CCA_ROOT/models/$ID"
+CCA_REMEMBER=off "$CCA" run --resume "$ID"
+check "CCA_REMEMBER=off leaves the model and effort to the caller" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
 
 setup
 mkdir -p "$CCA_ROOT/models"

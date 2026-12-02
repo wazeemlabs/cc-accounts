@@ -3,7 +3,8 @@
 
   cca-usage status --root R --table T --start NAME   every account's last usage
   cca-usage spare --root R NAME                       exit 0 when NAME is kept spare
-  cca-usage spent --root R NAME                       exit 0 when NAME's last reading has a window used up
+  cca-usage spent --root R NAME                       exit 0 when NAME's last reading has a window used
+                                                      up, or a run failed there since that reading
 
 The plugin writes these files (plugin/hooks/survey.ts for usage/<account>.json,
 plugin/hooks/spare.ts for spare.json); this reads them by the same rules: a
@@ -78,10 +79,33 @@ def spent(root, name):
     there fails at once. An account with no reading is not known to be spent.
     """
     reading = read_json(os.path.join(root, "usage", f"{name}.json"))
+    read_at = reading.get("at", 0) / 1000 if isinstance(reading, dict) else 0
+    if failed_since(root, name, read_at):
+        return True
     if not isinstance(reading, dict):
         return False
     now = time.time()
     return any((percent_now(reading, kind, now) or 0) >= 100 for kind in WINDOW_SECONDS)
+
+
+def failed_since(root, name, since):
+    """Whether a run on the account failed (plugin/hooks/failures.ts: blocked/<account>/<scope>.json)
+    after its last reading: a per-model weekly cap or a lost login the readings do not show. How
+    long such a failure holds is the plugin's to judge; here the account's latest news is a
+    failure, so a resume does not go back to it while another account is chosen."""
+    folder = os.path.join(root, "blocked", name)
+    try:
+        entries = os.listdir(folder)
+    except FileNotFoundError:
+        return False
+    for entry in entries:
+        if not entry.endswith(".json"):
+            continue
+        record = read_json(os.path.join(folder, entry))
+        at = record.get("at") if isinstance(record, dict) else None
+        if isinstance(at, (int, float)) and at / 1000 > since:
+            return True
+    return False
 
 
 def until(seconds):
