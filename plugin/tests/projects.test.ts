@@ -130,7 +130,7 @@ describe('/account usage and the list', () => {
     session(w, 11, '2', true, '/p/app', 'App')
     await $.session.start(START)
     const usage = (await $.command.run(run('usage'))).text ?? ''
-    expect(usage.split('\n')[0]).toBe('account     5-hour free  resets in  week free  resets in   sessions')
+    expect(usage.split('\n')[0]).toBe('account       5-hour used  resets in  week used  resets in   sessions')
     expect(usage).toContain('Free now, in Max 5x plans: 0.60 of the 5-hour windows and 1.00 of the weeks, over 1 account.')
     expect(usage).toContain('app                             1         1   2')
     const list = (await $.command.run(run(''))).text ?? ''

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { formatReport, totals, totalsLine, untilText, type ReportInput } from '../hooks/report'
+import { formatReport, totals, totalsLine, untilText, USED_NOTE, type ReportInput } from '../hooks/report'
 import type { AccountState } from '../hooks/survey'
 import { readingOf } from '../hooks/usage'
 
@@ -94,11 +94,12 @@ describe('/account usage', () => {
       startName: 'levoro',
     })
     expect(text.split('\n')).toEqual([
-      'account     5-hour free  resets in  week free  resets in   sessions',
-      'cto                 68%      2h 9m        86%      3d 4h   2 (load 4), fable held 45m, ← this session',
-      'levoro              15%      2h 9m        12%      3d 4h   1, ← new sessions',
+      'account       5-hour used  resets in  week used  resets in   sessions',
+      'cto                   32%      2h 9m        14%      3d 4h   2 (load 4), fable held 45m, ← this session',
+      'levoro                85%      2h 9m        88%      3d 4h   1, ← new sessions',
       'docs        spent until its weekly window resets in 3d 4h; 0',
       'new         no reading yet; 0, plan size unknown, counted as one Max 5x',
+      USED_NOTE,
       '',
       'Free now, in Max 5x plans: 0.83 of the 5-hour windows and 0.98 of the weeks, over 2 accounts.',
       'Free before sessions move off (5-hour 90%, week 99%): 0.63 and 0.96.',
@@ -114,8 +115,8 @@ describe('/account usage', () => {
 
   test('marks the account new sessions start on, and the default when it is passed over', () => {
     const text = formatReport(input([state('cto', 32, 14), state('levoro', 85, 88)], { defaultName: 'levoro', startName: 'cto' }))
-    expect(text).toContain('cto                 68%      2h 9m        86%      3d 4h   0, ← new sessions')
-    expect(text).toContain('levoro              15%      2h 9m        12%      3d 4h   0, ← default, passed over')
+    expect(text).toContain('cto                   32%      2h 9m        14%      3d 4h   0, ← new sessions')
+    expect(text).toContain('levoro                85%      2h 9m        88%      3d 4h   0, ← default, passed over')
   })
 
   test('with no sessions and no weights it says so', () => {

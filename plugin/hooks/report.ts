@@ -67,6 +67,8 @@ export function totals(input: ReportInput): Totals {
 
 const number = (value: number) => value.toFixed(2)
 
+export const USED_NOTE = 'Used is the share of each window already spent: 0% is untouched, 100% is out until that window resets.'
+
 export function totalsLine(found: Totals): string {
   return `Free now, in Max 5x plans: ${number(found.free.five_hour!)} of the 5-hour windows and ` +
     `${number(found.free.seven_day!)} of the weeks, over ${found.accounts} account${found.accounts === 1 ? '' : 's'}.`
@@ -98,9 +100,9 @@ function accountLine(input: ReportInput, row: ReportInput['accounts'][number]): 
   if (spent !== undefined) {
     return `${head}spent until its ${windowName(spent)} window resets in ${resetIn(reading, spent, input.now)}; ${notes.join(', ')}`
   }
-  const free = (kind: string) => `${Math.round(100 - percentNow(reading, kind, input.now))}%`
-  return head + pad(free('five_hour'), 11, true) + pad(resetIn(reading, 'five_hour', input.now), 11, true) +
-    pad(free('seven_day'), 11, true) + pad(resetIn(reading, 'seven_day', input.now), 11, true) + `   ${notes.join(', ')}`
+  const used = (kind: string) => `${Math.round(percentNow(reading, kind, input.now))}%`
+  return head + pad(used('five_hour'), 13, true) + pad(resetIn(reading, 'five_hour', input.now), 11, true) +
+    pad(used('seven_day'), 11, true) + pad(resetIn(reading, 'seven_day', input.now), 11, true) + `   ${notes.join(', ')}`
 }
 
 function projectLines(input: ReportInput): string[] {
@@ -126,9 +128,10 @@ export function formatReport(input: ReportInput): string {
   const found = totals(input)
   const set = [...input.priorities.entries()].filter(([, weight]) => weight !== DEFAULT_WEIGHT)
   return [
-    `${pad('account', 12)}${pad('5-hour free', 11, true)}${pad('resets in', 11, true)}${pad('week free', 11, true)}` +
+    `${pad('account', 12)}${pad('5-hour used', 13, true)}${pad('resets in', 11, true)}${pad('week used', 11, true)}` +
       `${pad('resets in', 11, true)}   sessions`,
     ...input.accounts.map(row => accountLine(input, row)),
+    USED_NOTE,
     '',
     totalsLine(found),
     `Free before sessions move off (5-hour ${POLICY.leave.five_hour}%, week ${POLICY.leave.seven_day}%): ` +

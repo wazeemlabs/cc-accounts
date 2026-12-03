@@ -225,6 +225,10 @@ check "usage shows each window's use now, a reset window as empty, and the spare
 check "usage marks where new sessions start, and an account with no reading" \
   "* 2 no reading yet" "$(echo "$out" | sed -n 3p | awk '{print $1, $2, $3, $4, $5}')"
 "$CCA" usage extra 2>/dev/null; status=$?
+check "usage says its figures are the share used, not the share left" \
+  "account 5-hour used resets in week used resets in last read" "$(echo "$out" | sed -n 1p | xargs)"
+check "usage explains what used means" \
+  "Used is the share of each window already spent: 0% is untouched, 100% is out until that window resets." "$(echo "$out" | grep '^Used')"
 check "usage takes no arguments" "2" "$status"
 
 setup

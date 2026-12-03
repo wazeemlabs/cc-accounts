@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.31.0 (2026-12-03)
+
+- `cca usage` and `/account usage` both show the share of each window already used, with the columns named `5-hour used` and `week used` and a line saying 0% is untouched and 100% is out until the window resets. `/account usage` showed the share free while `cca usage` and the status line showed the share used, so the same figure read both ways.
+
 ## 0.30.0 (2026-12-02)
 
 - An account where a run failed after its last usage reading counts as spent: the plugin's `blocked/<account>/` records cover the limits the readings do not show, such as a per-model weekly cap or a lost login. A resumed conversation no longer goes back to it while another account can be chosen.

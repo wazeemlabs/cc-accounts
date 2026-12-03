@@ -136,21 +136,22 @@ def status(root, table, start):
     except FileNotFoundError:
         print("No accounts yet: cca init <name>")
         return 0
-    print(f"  {'account':<12}{'5-hour':>8}{'resets in':>12}{'week':>8}{'resets in':>12}{'read':>14}")
+    print(f"  {'account':<12}{'5-hour used':>13}{'resets in':>12}{'week used':>11}{'resets in':>12}{'last read':>14}")
     for name in names:
         reading = read_json(os.path.join(root, "usage", f"{name}.json"))
         marks = []
         if name in caps:
             marks.append("spare" if caps[name] is None else f"spare, cap {caps[name]:g}%")
         if not isinstance(reading, dict):
-            print(f"{'*' if name == start else ' '} {name:<12}{'no reading yet':>22}   {', '.join(marks)}".rstrip())
+            print(f"{'*' if name == start else ' '} {name:<12}{'no reading yet':>25}   {', '.join(marks)}".rstrip())
             continue
         five, five_reset = window_text(reading, "five_hour", now)
         week, week_reset = window_text(reading, "seven_day", now)
         taken = reading.get("at")
         age = until(now - taken / 1000) + " ago" if isinstance(taken, (int, float)) else "-"
-        line = f"{'*' if name == start else ' '} {name:<12}{five:>8}{five_reset:>12}{week:>8}{week_reset:>12}{age:>14}"
+        line = f"{'*' if name == start else ' '} {name:<12}{five:>13}{five_reset:>12}{week:>11}{week_reset:>12}{age:>14}"
         print(f"{line}   {', '.join(marks)}".rstrip())
+    print("Used is the share of each window already spent: 0% is untouched, 100% is out until that window resets.")
     print("* new sessions start here. Figures are each account's last reading, from the sessions that ran on it.")
     return 0
 
