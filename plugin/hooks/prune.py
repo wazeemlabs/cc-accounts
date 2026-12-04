@@ -93,9 +93,9 @@ REQUEST_LOG = frozenset({'api-request', 'api-request-blob', 'api-request-shape'}
 
 def dropped(rows, idle=False, forked=frozenset()):
     """The indexes of the rows to drop. The conversation's before the compact
-    boundary before last, but for what that boundary preserved and the rows a
-    row after it names as its parent, or a fork names as the message it forked
-    from, with their parents. The request log's: all of it when `idle`, else
+    boundary before last, but for what the last two boundaries preserved and
+    the rows a row after it names as its parent, or a fork names as the
+    message it forked from, with their parents. The request log's: all of it when `idle`, else
     the rows before the last boundary that no request since builds on.
 
     The conversation keeps the stretch between its last two boundaries: the
@@ -108,7 +108,9 @@ def dropped(rows, idle=False, forked=frozenset()):
     drop = set()
     if cut is not None:
         at = {row.uuid: index for index, row in enumerate(rows) if row.uuid is not None}
-        preserved = {text for text in strings(rows[cut].boundary) if text in at}
+        # What either boundary preserved: the last one's preserved messages are
+        # live, wherever in the file they sit.
+        preserved = {text for index in boundaries[-2:] for text in strings(rows[index].boundary) if text in at}
         drop = {
             index for index, row in enumerate(rows[:cut])
             if row.kind in CONVERSATION and row.uuid is not None and row.uuid not in preserved

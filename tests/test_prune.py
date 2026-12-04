@@ -127,6 +127,12 @@ class Compaction(Transcript):
         self.assertIsNone(prune.prune(str(self.path)).sizes)
         self.assertEqual(self.kinds(), ['a', 'b', 'c1', 'd'])
 
+    def test_a_message_the_last_compaction_preserved_stays_even_from_before_the_one_before(self):
+        self.write([message('a', None, text=BIG), message('b', 'a'), boundary('c1'), message('d', 'c1'),
+                    boundary('c2', preserved=['b']), message('f', 'c2')])
+        prune.prune(str(self.path))
+        self.assertEqual(self.kinds(), ['b', 'c1', 'd', 'c2', 'f'])
+
     def test_a_row_after_the_compaction_keeps_the_rows_it_names_as_its_parent(self):
         self.write([message('a', None), message('b', 'a'), message('c', 'b', text=BIG),
                     *compactions('k'), message('late', 'b')])
