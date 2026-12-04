@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prunes Claude Code transcripts to their last compaction, for cc-accounts.
+"""Prunes Claude Code transcripts to their compaction before last, for cc-accounts.
 
 A compacted conversation goes on from its last compact boundary: Claude Code
 resumes it from there, with the messages the compaction preserved. The rows
@@ -8,9 +8,10 @@ transcripts (2026-11-15: 30 GB over 810 transcripts, one of 2.3 GB, a
 subagent's 495 MB nearly all images), which an editor or the desktop app
 reads whole when it opens the conversation. So this:
 
-  - drops the conversation rows before the last boundary that the boundary
-    does not preserve, or that a later row or a fork of the conversation
-    still names;
+  - drops the conversation rows before the boundary before last that the
+    boundary does not preserve, or that a later row or a fork of the
+    conversation still names, so the stretch the last compaction summarised
+    stays readable;
   - drops the request log (api-request, its blobs and shapes), a record
     Claude Code writes so a resumed request can be sent byte for byte while
     the prompt cache holds it, and never reads to rebuild the conversation:
@@ -91,21 +92,25 @@ REQUEST_LOG = frozenset({'api-request', 'api-request-blob', 'api-request-shape'}
 
 
 def dropped(rows, idle=False, forked=frozenset()):
-    """The indexes of the rows to drop. The conversation's before the last
-    compact boundary, but for what the boundary preserved and the rows a row
-    after it names as its parent, or a fork names as the message it forked
+    """The indexes of the rows to drop. The conversation's before the compact
+    boundary before last, but for what that boundary preserved and the rows a
+    row after it names as its parent, or a fork names as the message it forked
     from, with their parents. The request log's: all of it when `idle`, else
-    the rows before the boundary that no request since builds on."""
-    last = None
-    for index, row in enumerate(rows):
-        if row.boundary is not None:
-            last = index
+    the rows before the last boundary that no request since builds on.
+
+    The conversation keeps the stretch between its last two boundaries: the
+    summary at the last one points the session back to that stretch for exact
+    code, errors and output, and cutting at the last boundary deleted it as
+    soon as the summary was written. Nothing older is ever read back."""
+    boundaries = [index for index, row in enumerate(rows) if row.boundary is not None]
+    last = boundaries[-1] if boundaries else None
+    cut = boundaries[-2] if len(boundaries) > 1 else None
     drop = set()
-    if last is not None:
+    if cut is not None:
         at = {row.uuid: index for index, row in enumerate(rows) if row.uuid is not None}
-        preserved = {text for text in strings(rows[last].boundary) if text in at}
+        preserved = {text for text in strings(rows[cut].boundary) if text in at}
         drop = {
-            index for index, row in enumerate(rows[:last])
+            index for index, row in enumerate(rows[:cut])
             if row.kind in CONVERSATION and row.uuid is not None and row.uuid not in preserved
         }
 
@@ -116,7 +121,7 @@ def dropped(rows, idle=False, forked=frozenset()):
                 uuid = rows[index].parent
 
         # The boundary's own parent is empty: it starts the chain.
-        for row in rows[last + 1:]:
+        for row in rows[cut + 1:]:
             keep(row.parent)
         for uuid in forked:
             keep(uuid)

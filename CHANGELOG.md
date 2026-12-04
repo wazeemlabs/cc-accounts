@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.32.0 (2026-12-05)
+
+- A pruned conversation keeps the stretch between its last two compactions, and drops only what came before the compaction before last. The summary Claude Code writes when it compacts tells the session to read the transcript for exact code, errors and output, and the prune deleted that stretch as soon as the summary was written, so the pointer led nowhere. A conversation compacted once now keeps its whole history; images and the request log are pruned as before, and the request log is still cut at the last compaction. Rewinding now reaches back to the compaction before last. Transcripts pruned before this cannot get their rows back.
+
 ## 0.31.0 (2026-12-03)
 
 - `cca usage` and `/account usage` both show the share of each window already used, with the columns named `5-hour used` and `week used` and a line saying 0% is untouched and 100% is out until the window resets. `/account usage` showed the share free while `cca usage` and the status line showed the share used, so the same figure read both ways.

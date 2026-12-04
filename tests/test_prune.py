@@ -1,5 +1,5 @@
-"""Tests for plugin/hooks/prune.py, which prunes transcripts to their last
-compaction and newest images.
+"""Tests for plugin/hooks/prune.py, which prunes transcripts to their
+compaction before last and newest images.
 Run: python3 -m unittest discover -s tests"""
 import fcntl
 import importlib.util
@@ -35,6 +35,13 @@ def boundary(uuid, preserved=(), side=False):
             'logicalParentUuid': 'old', 'isSidechain': side,
             'compactMetadata': {'trigger': 'auto', 'preservedSegment': {'headUuid': preserved[0]} if preserved else {},
                                 'preservedMessages': {'uuids': list(preserved)}}}
+
+
+def compactions(first, then='k2'):
+    """Two compactions in a row. A prune keeps the stretch between the last
+    two, so this is the least a transcript needs for the rows before `first`
+    to be dropped."""
+    return [boundary(first), boundary(then)]
 
 
 def image(data):
@@ -96,7 +103,7 @@ class Transcript(unittest.TestCase):
 
 
 class Compaction(Transcript):
-    def test_drops_the_conversation_before_the_last_compaction_and_keeps_every_other_row(self):
+    def test_drops_the_conversation_before_the_compaction_before_last_and_keeps_every_other_row(self):
         self.write([
             {'type': 'custom-title', 'customTitle': 'Studio'},
             message('a', None, text=BIG), message('b', 'a', 'assistant'),
@@ -104,19 +111,28 @@ class Compaction(Transcript):
             {'type': 'file-history-snapshot', 'messageId': 'd'},
             message('e', 'd', 'assistant'),
             boundary('c2', preserved=['e']), message('f', 'c2'),
-            {'type': 'last-prompt', 'leafUuid': 'f'},
+            boundary('c3'), message('g', 'c3'),
+            {'type': 'last-prompt', 'leafUuid': 'g'},
         ])
         before, after = prune.prune(str(self.path)).sizes
-        self.assertEqual(self.kinds(), ['custom-title', 'file-history-snapshot', 'e', 'c2', 'f', 'last-prompt'])
+        self.assertEqual(self.kinds(), ['custom-title', 'file-history-snapshot', 'e', 'c2', 'f', 'c3', 'g', 'last-prompt'])
         self.assertEqual(after, self.path.stat().st_size)
         self.assertGreater(before, after)
 
+    def test_the_stretch_the_last_compaction_summarised_stays_readable(self):
+        # The summary at the last boundary sends the session back here for
+        # exact code, errors and output.
+        rows = [message('a', None, text=BIG), message('b', 'a', 'assistant'), boundary('c1'), message('d', 'c1')]
+        self.write(rows)
+        self.assertIsNone(prune.prune(str(self.path)).sizes)
+        self.assertEqual(self.kinds(), ['a', 'b', 'c1', 'd'])
+
     def test_a_row_after_the_compaction_keeps_the_rows_it_names_as_its_parent(self):
         self.write([message('a', None), message('b', 'a'), message('c', 'b', text=BIG),
-                    boundary('k'), message('late', 'b')])
+                    *compactions('k'), message('late', 'b')])
         prune.prune(str(self.path))
         # b and its parents stay, back to the first row; c, which nothing names, goes.
-        self.assertEqual(self.kinds(), ['a', 'b', 'k', 'late'])
+        self.assertEqual(self.kinds(), ['a', 'b', 'k', 'k2', 'late'])
 
     def test_a_subagents_own_compaction_inside_the_conversation_is_not_the_conversations(self):
         self.write([message('a', None, text=BIG), boundary('side', side=True), message('b', 'a')])
@@ -131,13 +147,13 @@ class Compaction(Transcript):
             blob('h-old', BIG), blob('h1'), blob('h2'),
             request(0, ['h-old'], 'old-shape'),
             request(0, ['h1']), request(1, ['h2']),
-            boundary('k'),
+            *compactions('k'),
             blob('h3'),
             # It starts with the two messages of the request before it, across the boundary.
             request(2, ['h3']),
         ])
         prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['api-request-shape', 'h1', 'h2', 'api-request', 'api-request', 'k', 'h3', 'api-request'])
+        self.assertEqual(self.kinds(), ['api-request-shape', 'h1', 'h2', 'api-request', 'api-request', 'k', 'k2', 'h3', 'api-request'])
         self.assertEqual([row.get('keep') for row in self.rows() if row['type'] == 'api-request'], [0, 1, 2])
         self.assertEqual([row['shapeHash'] for row in self.rows() if row['type'] == 'api-request-shape'], ['s1'])
 
@@ -187,18 +203,18 @@ class Compaction(Transcript):
         self.assertEqual(self.kinds(), ['a'])
 
     def test_a_message_a_fork_started_from_stays_with_its_parents(self):
-        self.write([message('a', None), message('b', 'a'), message('c', 'b', text=BIG), boundary('k')])
+        self.write([message('a', None), message('b', 'a'), message('c', 'b', text=BIG), *compactions('k')])
         fork = {'type': 'fork-context-ref', 'agentId': 'f1', 'parentSessionId': SESSION, 'parentLastUuid': 'b'}
         self.write([fork], self.folder / SESSION / 'subagents' / 'agent-f1.jsonl')
         prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['a', 'b', 'k'])
+        self.assertEqual(self.kinds(), ['a', 'b', 'k', 'k2'])
 
     def test_a_fork_of_another_session_protects_nothing_here(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         fork = {'type': 'fork-context-ref', 'parentSessionId': 'other', 'parentLastUuid': 'a'}
         self.write([fork], self.folder / SESSION / 'subagents' / 'agent-f1.jsonl')
         prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['k'])
+        self.assertEqual(self.kinds(), ['k', 'k2'])
 
     def test_without_a_compaction_the_conversation_stays(self):
         self.write([message('a', None, text=BIG), message('b', 'a')])
@@ -244,11 +260,11 @@ class Images(Transcript):
 
     def test_a_dropped_row_does_not_count_among_the_newest(self):
         data = 'A' * 600_000
-        self.write([screenshot('old', None, data), message('a', 'old', text=BIG), boundary('k')]
+        self.write([screenshot('old', None, data), message('a', 'old', text=BIG), *compactions('k')]
                    + [screenshot(f'i{n}', 'k', data) for n in range(5)])
         prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['k'] + [f'i{n}' for n in range(5)])
-        self.assertTrue(all(rows_model.is_image(row['message']['content'][0]['content'][0]) for row in self.rows()[1:]))
+        self.assertEqual(self.kinds(), ['k', 'k2'] + [f'i{n}' for n in range(5)])
+        self.assertTrue(all(rows_model.is_image(row['message']['content'][0]['content'][0]) for row in self.rows()[2:]))
 
 
     def test_a_read_results_copy_of_a_replaced_image_is_emptied_as_claude_code_slims_it(self):
@@ -293,18 +309,18 @@ class Images(Transcript):
 
 class Rewrite(Transcript):
     def test_a_saving_below_the_floor_leaves_the_file_as_it_was(self):
-        self.write([message('a', None), boundary('k'), message('b', 'k')])
+        self.write([message('a', None), *compactions('k'), message('b', 'k')])
         before = (self.path.read_bytes(), self.path.stat().st_mtime_ns)
         self.assertIsNone(prune.prune(str(self.path)).sizes)
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
 
     def test_keeps_the_files_mode(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         prune.prune(str(self.path))
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_rows_appended_while_it_works_are_carried_over(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         scan = prune.scan
 
         def scan_then_append(source, size):
@@ -315,10 +331,10 @@ class Rewrite(Transcript):
 
         with mock.patch.object(prune, 'scan', scan_then_append):
             prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['k', 'during'])
+        self.assertEqual(self.kinds(), ['k', 'k2', 'during'])
 
     def test_a_row_half_written_at_the_scan_is_carried_over_whole(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         line = json.dumps(message('half', 'k'))
         with open(self.path, 'a') as out:
             out.write(line[:10])
@@ -332,10 +348,10 @@ class Rewrite(Transcript):
 
         with mock.patch.object(prune, 'scan', scan_then_finish):
             prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['k', 'half'])
+        self.assertEqual(self.kinds(), ['k', 'k2', 'half'])
 
     def test_a_row_written_into_the_old_file_just_before_the_replace_is_carried_over(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         replace = os.replace
 
         def replace_under_a_writer(source, target):
@@ -346,10 +362,10 @@ class Rewrite(Transcript):
 
         with mock.patch.object(prune.os, 'replace', replace_under_a_writer):
             prune.prune(str(self.path))
-        self.assertEqual(self.kinds(), ['k', 'late'])
+        self.assertEqual(self.kinds(), ['k', 'k2', 'late'])
 
     def test_a_prune_stopped_part_way_leaves_the_transcript_and_no_temporary_file(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         before = self.path.read_bytes()
         with mock.patch.object(prune.os, 'replace', side_effect=SystemExit(143)):
             with self.assertRaises(SystemExit):
@@ -360,8 +376,8 @@ class Rewrite(Transcript):
 
 class Command(Transcript):
     def test_all_prunes_what_changed_lists_it_and_skips_it_next_time(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
-        small = self.write([message('a', None), boundary('k')], self.folder / 'small.jsonl')
+        self.write([message('a', None, text=BIG), *compactions('k')])
+        small = self.write([message('a', None), *compactions('k')], self.folder / 'small.jsonl')
         subagent = self.write([screenshot(f'i{n}', None, 'A' * 600_000) for n in range(9)],
                               self.folder / SESSION / 'subagents' / 'agent-a1.jsonl')
         # Idle: an active transcript is looked at again until it is.
@@ -409,7 +425,7 @@ class Command(Transcript):
         self.assertEqual(self.kinds(), ['a'])
 
     def test_a_project_folder_linked_to_another_is_pruned_once(self):
-        self.write([message('a', None, text=BIG), boundary('k'), message('b', 'k', text=BIG)])
+        self.write([message('a', None, text=BIG), *compactions('k'), message('b', 'k', text=BIG)])
         os.symlink(self.folder, self.projects / '-old-name')
         argv = ['--projects', str(self.projects), '--lock', str(self.projects.parent / 'prune.lock'),
                 '--state', str(self.projects.parent / 'state.json'), '--all']
@@ -418,48 +434,48 @@ class Command(Transcript):
         self.assertEqual(looked.call_count, 1)
 
     def test_all_looks_again_at_every_transcript_after_the_rules_change(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         state = self.projects.parent / 'state.json'
         # A state from the first rules, which listed this file unchanged.
         state.write_text(json.dumps({str(self.path): [self.path.stat().st_size, self.path.stat().st_mtime_ns]}))
         done = self.cli('--all')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.kinds(), ['k'])
+        self.assertEqual(self.kinds(), ['k', 'k2'])
 
     def test_all_looks_by_default_at_transcripts_from_the_size_that_can_save_enough(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         self.assertLess(self.path.stat().st_size, 10_000_000)
         done = self.cli('--all')
         self.assertEqual((done.returncode, len(done.stdout.splitlines())), (0, 1), done.stderr)
 
     def test_all_leaves_a_transcript_below_the_size_it_looks_at(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         done = self.cli('--all', '--min-bytes', str(10 * len(BIG)))
         self.assertEqual((done.returncode, done.stdout), (0, ''))
-        self.assertEqual(len(self.rows()), 2)
+        self.assertEqual(len(self.rows()), 3)
 
     def test_session_prunes_that_conversation_and_its_subagents_alone(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
-        other = self.write([message('a', None, text=BIG), boundary('k')], self.folder / 'other.jsonl')
+        self.write([message('a', None, text=BIG), *compactions('k')])
+        other = self.write([message('a', None, text=BIG), *compactions('k')], self.folder / 'other.jsonl')
         subagent = self.write([screenshot(f'i{n}', None, 'A' * 600_000) for n in range(9)],
                               self.folder / SESSION / 'subagents' / 'agent-a1.jsonl')
         done = self.cli('--session', SESSION)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(line.split(':')[0] for line in done.stdout.splitlines()), sorted([str(self.path), str(subagent)]))
-        self.assertEqual(len(self.rows(other)), 2)
+        self.assertEqual(len(self.rows(other)), 3)
 
     def test_a_transcript_it_cannot_read_is_reported_and_the_rest_pruned(self):
-        broken = self.write([message('a', None, text=BIG), boundary('k')], self.folder / 'broken.jsonl')
+        broken = self.write([message('a', None, text=BIG), *compactions('k')], self.folder / 'broken.jsonl')
         # Removing the temporary folder needs only the folder's own mode.
         os.chmod(broken, 0)
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         done = self.cli('--all', '--min-bytes', '100')
         self.assertEqual(done.returncode, 1)
         self.assertIn(f'could not prune {broken}', done.stderr)
-        self.assertEqual(self.kinds(), ['k'])
+        self.assertEqual(self.kinds(), ['k', 'k2'])
 
     def test_waits_while_another_prune_holds_the_lock(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         with open(self.projects.parent / 'prune.lock', 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             child = subprocess.Popen([sys.executable, '-I', str(SCRIPT), '--projects', str(self.projects),
@@ -468,10 +484,10 @@ class Command(Transcript):
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             with self.assertRaises(subprocess.TimeoutExpired):
                 child.wait(timeout=1)
-            self.assertEqual(len(self.rows()), 2)
+            self.assertEqual(len(self.rows()), 3)
         out, err = child.communicate(timeout=30)
         self.assertEqual(child.returncode, 0, err)
-        self.assertEqual(self.kinds(), ['k'])
+        self.assertEqual(self.kinds(), ['k', 'k2'])
 
     def test_no_projects_folder_is_nothing_to_do(self):
         done = subprocess.run([sys.executable, '-I', str(SCRIPT), '--projects', str(self.projects / 'none'),

@@ -12,7 +12,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from test_prune import BIG, SESSION, Transcript, boundary, message, screenshot  # noqa: E402
+from test_prune import BIG, SESSION, Transcript, boundary, compactions, message, screenshot  # noqa: E402
 
 
 class Since(Transcript):
@@ -32,9 +32,9 @@ class Since(Transcript):
         return [line.split(':')[0] for line in done.stdout.splitlines()]
 
     def test_a_transcript_never_seen_is_looked_at_whole(self):
-        self.write([message('a', None, text=BIG), boundary('k'), message('b', 'k')])
+        self.write([message('a', None, text=BIG), *compactions('k'), message('b', 'k')])
         self.assertEqual(self.pruned(self.since()), [str(self.path)])
-        self.assertEqual(self.kinds(), ['k', 'b'])
+        self.assertEqual(self.kinds(), ['k', 'k2', 'b'])
 
     def test_rows_since_the_last_look_with_no_compaction_among_them_prune_nothing(self):
         self.write([message('a', None)])
@@ -50,22 +50,22 @@ class Since(Transcript):
         subagent = self.write([screenshot(f'i{n}', None, 'A' * 600_000) for n in range(9)],
                               self.folder / SESSION / 'subagents' / 'agent-a1.jsonl')
         self.assertEqual(self.pruned(self.since()), [str(subagent)])
-        self.append([boundary('k'), message('b', 'k')])
+        self.append([*compactions('k'), message('b', 'k')])
         self.assertEqual(self.pruned(self.since()), [str(self.path)])
-        self.assertEqual(self.kinds(), ['k', 'b'])
+        self.assertEqual(self.kinds(), ['k', 'k2', 'b'])
 
     def test_each_compaction_is_found_once(self):
-        self.write([message('a', None, text=BIG), boundary('k'), message('b', 'k')])
+        self.write([message('a', None, text=BIG), *compactions('k'), message('b', 'k')])
         self.since()
         self.since()
         self.append([message('c', 'b', text=BIG)])
         self.assertEqual(self.pruned(self.since()), [])
-        self.append([boundary('k2'), message('d', 'k2')])
+        self.append([*compactions('k3', 'k4'), message('d', 'k4')])
         self.assertEqual(self.pruned(self.since()), [str(self.path)])
-        self.assertEqual(self.kinds(), ['k2', 'd'])
+        self.assertEqual(self.kinds(), ['k3', 'k4', 'd'])
 
     def test_a_boundary_half_written_at_a_look_is_found_at_the_next(self):
-        self.write([message('a', None, text=BIG)])
+        self.write([message('a', None, text=BIG), boundary('k0')])
         self.since()
         whole = json.dumps(boundary('k')) + '\n'
         with open(self.path, 'a') as out:
@@ -74,13 +74,13 @@ class Since(Transcript):
         with open(self.path, 'a') as out:
             out.write(whole[60:])
         self.assertEqual(self.pruned(self.since()), [str(self.path)])
-        self.assertEqual(self.kinds(), ['k'])
+        self.assertEqual(self.kinds(), ['k0', 'k'])
 
     def test_a_transcript_another_writer_replaced_is_looked_at_whole_again(self):
         self.write([message('a', None)])
         self.since()
         # As Claude Code's own compaction renames a new file over the path.
-        other = self.write([message('a', None, text=BIG), boundary('k'), message('b', 'k')], self.folder / 'new.tmp')
+        other = self.write([message('a', None, text=BIG), *compactions('k'), message('b', 'k')], self.folder / 'new.tmp')
         os.replace(other, self.path)
         self.assertEqual(self.pruned(self.since()), [str(self.path)])
 
@@ -90,7 +90,7 @@ class Since(Transcript):
         # As Claude Code removes a row: the same file, truncated and rewritten.
         with open(self.path, 'r+') as out:
             out.truncate(0)
-            out.write(''.join(json.dumps(row) + '\n' for row in [boundary('k')]))
+            out.write(''.join(json.dumps(row) + '\n' for row in [*compactions('k')]))
         self.assertEqual(self.pruned(self.since()), [])
         tail = json.loads(self.tails.read_text())[str(self.path)]
         self.assertEqual(tail[1], self.path.stat().st_size)
@@ -126,7 +126,7 @@ class Since(Transcript):
         self.assertEqual(set(json.loads(self.tails.read_text())), {str(self.path)})
 
     def test_a_tails_file_that_is_not_one_is_reported_and_every_transcript_looked_at_again(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         self.tails.write_text('not json')
         done = self.since()
         self.assertEqual(self.pruned(done), [str(self.path)])
@@ -134,9 +134,9 @@ class Since(Transcript):
         self.assertEqual(list(json.loads(self.tails.read_text())), [])
 
     def test_without_since_a_session_is_pruned_as_before(self):
-        self.write([message('a', None, text=BIG), boundary('k')])
+        self.write([message('a', None, text=BIG), *compactions('k')])
         self.since()
-        self.append([message('b', 'k', text=BIG), boundary('k2')])
+        self.append([message('b', 'k', text=BIG), *compactions('k3', 'k4')])
         self.assertEqual(self.pruned(self.cli('--session', SESSION)), [str(self.path)])
 
 

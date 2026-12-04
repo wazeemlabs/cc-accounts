@@ -1,5 +1,5 @@
 // Keeps transcripts small (hooks/prune.py): each drops the conversation from
-// before its last compaction, its request log once idle, and every image
+// before its compaction before last, its request log once idle, and every image
 // but its newest few. A session
 // prunes, at its start, every transcript that changed since the last look,
 // and after it compacts, its own: it asks at every turn's end, and prune.py
