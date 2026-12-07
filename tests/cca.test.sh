@@ -632,6 +632,36 @@ mcp_setup
 CCA_MCP_SYNC=off CCA_TRUST_SYNC=off "$CCA" 2 2>/dev/null
 check "with both syncs off nothing is synced" "['fetch'] [] None None" "$(synced)"
 
+# An executable mcp-start runs before a session loads the shared file.
+mcp_setup
+# shellcheck disable=SC2016 # $LOG expands when the stand-in runs
+printf '#!/bin/sh\necho started >> "$LOG.start"\n' > "$HOME/.claude-shared/mcp-start"
+chmod +x "$HOME/.claude-shared/mcp-start"
+"$CCA" 2 -p x 2>/dev/null
+check "a terminal start runs mcp-start, then loads the shared file" \
+  "started|args=--mcp-config=$FILE -p x" "$(cat "$LOG.start")|$(cut -d' ' -f3- "$LOG")"
+: > "$LOG.start"; : > "$LOG"
+echo 2 > "$CCA_ROOT/by-session/$ID"
+"$CCA" "$CCA_CLAUDE" --output-format stream-json --resume "$ID" 2>/dev/null
+check "a VS Code session start runs it too" "started" "$(cat "$LOG.start")"
+: > "$LOG.start"
+CLAUDE_ACCOUNT=2 "$CCA" "$CCA_CLAUDE" plugin list --json 2>/dev/null
+check "a Claude Code subcommand does not run it" "" "$(cat "$LOG.start")"
+
+mcp_setup
+printf '#!/bin/sh\nexit 3\n' > "$HOME/.claude-shared/mcp-start"
+chmod +x "$HOME/.claude-shared/mcp-start"
+"$CCA" 2 -p x 2>"$WORK/err"
+check "a failed mcp-start is reported and the session still starts" \
+  "cca: $HOME/.claude-shared/mcp-start failed; its MCP servers may be down|args=--mcp-config=$FILE -p x" \
+  "$(grep mcp-start "$WORK/err")|$(cut -d' ' -f3- "$LOG")"
+
+mcp_setup
+# shellcheck disable=SC2016 # $LOG expands when the stand-in runs
+printf '#!/bin/sh\necho started >> "$LOG.start"\n' > "$HOME/.claude-shared/mcp-start"
+"$CCA" 2 -p x 2>/dev/null
+check "an mcp-start that is not executable is not run" "" "$(cat "$LOG.start" 2>/dev/null)"
+
 # cca spend: a client outside Claude Code counts its calls in the day's spend.
 spend_record() { # account, project
   local digest day

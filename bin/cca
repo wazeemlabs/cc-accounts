@@ -49,6 +49,10 @@ SHARED_STATE=(projects todos file-history sessions)
 # The user MCP servers, in one file every session cca starts loads with
 # --mcp-config; cca-sync moves a server added to an account's config here.
 MCP_FILE="$SHARED/mcp.json"
+# Run, when it is executable, before a session loads MCP_FILE: it starts the
+# servers MCP_FILE names by URL (one shared process each instead of a copy in
+# every session) and returns once they answer, or reports why not.
+MCP_START="$SHARED/mcp-start"
 # Linked from ~/.claude into every other account unless share.conf says otherwise.
 DEFAULT_SHARE=(settings.json CLAUDE.md agents commands keybindings.json)
 RESERVED=" init add use remove token run uninstall version help default usage priority now spend which "
@@ -334,6 +338,14 @@ sync_account() {
     || echo "cca: trust and MCP servers were not synced to $account" >&2
 }
 
+# Start the shared MCP servers (MCP_START) if there is a start command. A
+# failure is reported by the command and is not fatal: the session starts and
+# shows those servers as failed.
+start_mcp() {
+  [[ -x "$MCP_START" ]] || return 0
+  "$MCP_START" || echo "cca: $MCP_START failed; its MCP servers may be down" >&2
+}
+
 prune_short_records() {
   local entry dir days
   for entry in "background:$SHORT_RECORD_DAYS" "blocked:$BLOCK_RECORD_DAYS"; do
@@ -375,6 +387,7 @@ launch() {
     local status=0 load=()
     if starts_session "$bin" ${args[@]+"${args[@]}"}; then
       sync_account "$bin" "$account"
+      start_mcp
       if [[ -f "$MCP_FILE" ]]; then load=("--mcp-config=$MCP_FILE"); fi
     fi
     "$bin" ${load[@]+"${load[@]}"} ${args[@]+"${args[@]}"} || status=$?
@@ -537,6 +550,7 @@ case "${1:-}" in
     if [[ -z "${1:-}" || "$1" == -* ]]; then
       sync_account "$bin" "$name"
       prune_short_records
+      start_mcp
       if [[ -f "$MCP_FILE" ]]; then set -- "--mcp-config=$MCP_FILE" "$@"; fi
     fi
     # A child of cca-stream keeps the switch file it was given; any other
