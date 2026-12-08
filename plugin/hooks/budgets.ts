@@ -95,12 +95,12 @@ export async function readBudgets($: EngineInterface, root: string): Promise<Map
   try {
     text = await $.fs.read(file)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not read ${file} (${describeError(error)}); no project has a budget.`)
+    $.ui.log(`could not read ${file} (${describeError(error)}); no project has a budget.`)
     return new Map()
   }
   const budgets = parseBudgets(text)
   if (budgets === undefined) {
-    $.ui.log(`cc-accounts: ${file} is not a budgets file; no project has a budget.`)
+    $.ui.log(`${file} is not a budgets file; no project has a budget.`)
     return new Map()
   }
   return budgets
@@ -223,7 +223,7 @@ const points = (value: number) => (Math.round(value * 10) / 10).toString()
 export function parkedText(project: ProjectBudget, found: Plan, now: number): string {
   const minutes = Math.max(1, Math.round((found.dayEnd - now) / 60_000))
   const when = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
-  return `cc-accounts: ${projectName(project.folder)} has spent ${points(project.spent)} of the ${points(project.allowance)} ` +
+  return `${projectName(project.folder)} has spent ${points(project.spent)} of the ${points(project.allowance)} ` +
     `points its sessions may use today (${points(project.allowedNow)} by now). This session is parked until the ` +
     `allowance catches up or the UTC day turns in ${when}. Stop here; do not retry: this session is told when it may go on.`
 }

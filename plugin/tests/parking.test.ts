@@ -7,7 +7,7 @@ import { ROOT, SESSION, START, SUPERVISED, cost, endTurn, run, saved, session, s
 const DAY = 86_400_000
 const weights = (value: Record<string, number>) => `${JSON.stringify(value)}\n`
 const read = (tool: string) => ({ tool, file_path: '/x' }) as never
-const WOKEN = 'cc-accounts: work is within its budget again; this session goes on.'
+const WOKEN = 'work is within its budget again; this session goes on.'
 
 // This session works in /work on a budget of 1 point a day; a turn of
 // 400,000 Opus output tokens (0.29 points) parks it at the day's start, and
@@ -199,7 +199,7 @@ describe('a parked session is woken once its project is within its budget again'
     await $.session.start(START)
     await turn($, w, [])
     expect(w.files.get(parkedFile(ROOT, 's-600'))).toBe('{"folder":"/elsewhere"}\n')
-    expect(w.debug).toContain('cc-accounts: could not wake session s-600 (no session by that id is running); the next check tries again.')
+    expect(w.debug).toContain('could not wake session s-600 (no session by that id is running); the next check tries again.')
     w.delivery.undeliverable = false
     await turn($, w, [])
     expect(w.sent).toHaveLength(1)
@@ -213,6 +213,6 @@ describe('a parked session is woken once its project is within its budget again'
     await turn($, w, [])
     expect(w.sent).toEqual([])
     expect(w.files.has(parkedFile(ROOT, 's-600'))).toBe(false)
-    expect(w.logs.some(line => line.startsWith(`cc-accounts: ${parkedFile(ROOT, 's-600')} is not a parked session's record`))).toBe(true)
+    expect(w.logs.some(line => line.startsWith(`${parkedFile(ROOT, 's-600')} is not a parked session's record`))).toBe(true)
   })
 })

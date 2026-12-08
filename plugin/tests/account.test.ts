@@ -175,7 +175,7 @@ describe('/account', () => {
     await w.clock.advance(10000)
     expect(w.killed).toEqual([['kill', '-INT', SELF], ['kill', '-INT', SELF], ['kill', '-TERM', SELF]])
     expect(w.logs).toEqual([
-      'cc-accounts: could not end this session (still running after SIGINT, SIGINT, SIGTERM), so it runs on as it is; ' +
+      'could not end this session (still running after SIGINT, SIGINT, SIGTERM), so it runs on as it is; ' +
         'close this tab and reopen the conversation to move it to 2.',
     ])
   })
@@ -217,7 +217,7 @@ describe('/account', () => {
     const w = world(on, SUPERVISED)
     w.failWrites.add(`${ROOT}/by-session/`)
     await $.session.start(START)
-    expect(w.logs.some(text => text.startsWith('cc-accounts: could not') && text.includes('Permission denied'))).toBe(true)
+    expect(w.logs.some(text => text.startsWith('could not') && text.includes('Permission denied'))).toBe(true)
   })
 
   test('/account default that cannot be saved says so', async ($, on) => {

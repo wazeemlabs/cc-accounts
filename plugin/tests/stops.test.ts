@@ -58,7 +58,7 @@ describe('a turn the account stopped moves, whatever the readings show', () => {
     expect(w.files.get(SWITCH)).toBe(request({ stop: { error: 'rate_limit' } }))
     expect(w.killed).toEqual([SIGINT])
     expect(JSON.parse(w.files.get(blockFile(ROOT, '1', 'fable')) ?? '{}')).toEqual({ error: 'rate_limit', at: 0 })
-    expect(w.logs).toContain('cc-accounts: 1 failed the last turn (rate_limit); moving this conversation to 2.')
+    expect(w.logs).toContain('1 failed the last turn (rate_limit); moving this conversation to 2.')
   })
 
   test('an API error still counts with a dozen bookkeeping rows written after it', async ($, on) => {
@@ -125,7 +125,7 @@ describe('a turn the account stopped moves, whatever the readings show', () => {
     await endTurn($, w, await startTurn($))
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request({ stop: { window: 'five_hour' } }))
-    expect(w.logs).toContain('cc-accounts: could not read why the last turn failed (tail: No such file or directory).')
+    expect(w.logs).toContain('could not read why the last turn failed (tail: No such file or directory).')
   })
 })
 
@@ -195,7 +195,7 @@ describe('where a stopped session goes', () => {
     await endTurn($, w, await startTurn($))
     await w.clock.advance(0)
     expect(w.killed).toEqual([])
-    expect(w.logs).toContain('cc-accounts: 1 failed the last turn (rate_limit), and no other account has room to move to.')
+    expect(w.logs).toContain('1 failed the last turn (rate_limit), and no other account has room to move to.')
   })
 
   test('a failure record that is not one is reported and the account counts as working', async ($, on) => {
@@ -206,7 +206,7 @@ describe('where a stopped session goes', () => {
     await endTurn($, w, await startTurn($))
     await w.clock.advance(0)
     expect(w.files.get(BY_SESSION)).toBe('2\n')
-    expect(w.logs.some(line => line.startsWith(`cc-accounts: ${blockFile(ROOT, '2', 'account')} is not a failure record`))).toBe(true)
+    expect(w.logs.some(line => line.startsWith(`${blockFile(ROOT, '2', 'account')} is not a failure record`))).toBe(true)
   })
 })
 
@@ -278,7 +278,7 @@ describe('a window about to reset', () => {
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.killed).toEqual([])
-    expect(w.logs.at(-1)).toBe("cc-accounts: 1's 5-hour window is at 92% and its weekly window at 0%, but the 5-hour window resets within 15 minutes; staying.")
+    expect(w.logs.at(-1)).toBe("1's 5-hour window is at 92% and its weekly window at 0%, but the 5-hour window resets within 15 minutes; staying.")
   })
 
   test('one further off moves as before', async ($, on) => {

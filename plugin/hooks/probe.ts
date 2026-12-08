@@ -79,7 +79,7 @@ export async function probe($: EngineInterface, ctx: Context, accounts: readonly
     // Marked before asking, so that sessions stopped together ask once.
     for (const account of due) await writeAtomic($, probeFile(ctx.root, account), `${now}\n`)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not record that ${due.join(', ')} ${due.length === 1 ? 'is' : 'are'} being asked for room (${describeError(error)}).`)
+    $.ui.log(`could not record that ${due.join(', ')} ${due.length === 1 ? 'is' : 'are'} being asked for room (${describeError(error)}).`)
     return []
   }
   await Promise.all(
@@ -88,7 +88,7 @@ export async function probe($: EngineInterface, ctx: Context, accounts: readonly
         // A spent account's refusal exits 1, and its reading is saved all the same.
         await $.process.run(probeArgv($.plugin.root, account), { cwd: '/', timeoutMs: PROBE_TIMEOUT_MS })
       } catch (error) {
-        $.ui.log(`cc-accounts: could not ask ${account} whether it has room (${describeError(error)}).`)
+        $.ui.log(`could not ask ${account} whether it has room (${describeError(error)}).`)
       }
     }),
   )

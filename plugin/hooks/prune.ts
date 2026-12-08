@@ -34,7 +34,7 @@ export function pruneArgv(pluginRoot: string, ctx: Context, target: PruneTarget)
 export async function prune($: EngineInterface, ctx: Context, target: PruneTarget): Promise<void> {
   try {
     if ((await $.env.get('CCA_PRUNE')) === 'off') {
-      $.ui.log('cc-accounts: transcripts are not pruned (CCA_PRUNE=off).', { to: 'debug' })
+      $.ui.log('transcripts are not pruned (CCA_PRUNE=off).', { to: 'debug' })
       return
     }
     const child = $.process.spawn({ argv: pruneArgv($.plugin.root, ctx, target), cwd: '/' })
@@ -52,21 +52,21 @@ export async function prune($: EngineInterface, ctx: Context, target: PruneTarge
       pending = lines.pop() ?? ''
       for (const line of lines.filter(line => line !== '')) {
         shrunk += 1
-        $.ui.log(`cc-accounts: pruned ${line}`, { to: 'debug' })
+        $.ui.log(`pruned ${line}`, { to: 'debug' })
       }
     }
     const { code, signal } = await child.result
-    if (shrunk > 0) $.ui.log(`cc-accounts: pruned ${shrunk} transcript${shrunk === 1 ? '' : 's'} to save space; the debug log lists them.`)
+    if (shrunk > 0) $.ui.log(`pruned ${shrunk} transcript${shrunk === 1 ? '' : 's'} to save space; the debug log lists them.`)
     // Ended by SIGTERM, as a reload of the plugin ends it: the transcript it
     // worked on stays whole, and the next sweep finds what it left.
     if (code === 143 || signal === 'SIGTERM') {
-      $.ui.log('cc-accounts: a transcript prune was stopped; the next session start carries on.', { to: 'debug' })
+      $.ui.log('a transcript prune was stopped; the next session start carries on.', { to: 'debug' })
     } else if (code !== 0) {
       const why = errors.trim() || (signal === null ? `exit ${code}` : `ended by ${signal}`)
-      $.ui.log(`cc-accounts: could not prune transcripts (${why}).`)
+      $.ui.log(`could not prune transcripts (${why}).`)
     }
   } catch (error) {
-    $.ui.log(`cc-accounts: could not prune transcripts (${describeError(error)}).`)
+    $.ui.log(`could not prune transcripts (${describeError(error)}).`)
   }
 }
 

@@ -57,7 +57,7 @@ describe('a session nothing can move says so and where to go on', () => {
     expect(w.files.get(BY_SESSION)).toBe('1\n')
     expect(w.killed).toEqual([])
     expect(w.logs).toContain(
-      "cc-accounts: 1's 5-hour window is at 95% and its weekly window at 0%, and this session cannot move: cca did not start it, " +
+      "1's 5-hour window is at 95% and its weekly window at 0%, and this session cannot move: cca did not start it, " +
         `so nothing would reopen it on another account. 2 has room: go on with this conversation in a terminal with \`cca 2 --resume ${SESSION}\`.`,
     )
     expect(w.statuses.at(-1)).toBe('account 1 · 5h 95%, week 0% · cannot move; 2 has room')
@@ -72,7 +72,7 @@ describe('a session nothing can move says so and where to go on', () => {
     expect(w.files.get(BY_SESSION)).toBe('2\n')
     expect(w.killed).toEqual([])
     expect(w.logs).toContain(
-      "cc-accounts: 2's 5-hour window is at 100% and its weekly window at 0%, and this session cannot move: the Claude desktop app " +
+      "2's 5-hour window is at 100% and its weekly window at 0%, and this session cannot move: the Claude desktop app " +
         'runs it on the account the app is signed in to. 1 has room: close this conversation here, then reopen it in VS Code ' +
         `and type /account 1, or run \`cca 1 --resume ${SESSION}\` in a terminal.`,
     )

@@ -215,7 +215,7 @@ describe('a session leaves an account that is nearly spent', () => {
     await w.clock.advance(0)
     expect(w.killed).toEqual([])
     expect(w.files.get(BY_SESSION)).toBe('1\n')
-    expect(w.logs.at(-1)).toBe("cc-accounts: 1's 5-hour window is at 95% and its weekly window at 0%, and no other account has room to move to.")
+    expect(w.logs.at(-1)).toBe("1's 5-hour window is at 95% and its weekly window at 0%, and no other account has room to move to.")
   })
 
   test('CCA_BALANCE=off keeps every session where it is', async ($, on) => {
@@ -340,7 +340,7 @@ describe("a session spends the room of the week that resets first", () => {
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request())
     expect(w.logs.at(-1)).toBe(
-      "cc-accounts: 2's week resets at 1970-01-03 00:00 UTC, well before 1's, and has room it would lose; moving this conversation to 2.",
+      "2's week resets at 1970-01-03 00:00 UTC, well before 1's, and has room it would lose; moving this conversation to 2.",
     )
   })
 
@@ -387,7 +387,7 @@ describe('sessions spread before a five-hour window fills', () => {
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request())
     expect(w.logs.at(-1)).toBe(
-      'cc-accounts: the sessions working on 1 would fill its 5-hour window, which is at 40%, and 2 has room; ' +
+      'the sessions working on 1 would fill its 5-hour window, which is at 40%, and 2 has room; ' +
         'moving this conversation to 2.',
     )
   })
@@ -475,7 +475,7 @@ describe('how the move reopens the conversation', () => {
     limits(w, 92, 100)
     await endTurn($, w, await startTurn($))
     await w.clock.advance(0)
-    expect(w.logs).toContain("cc-accounts: 1's 5-hour window is at 92% and its weekly window at 100%; moving this conversation to 2.")
+    expect(w.logs).toContain("1's 5-hour window is at 92% and its weekly window at 100%; moving this conversation to 2.")
     expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n${followUpText({ from: '1', to: '2', interrupted: false, stop: { window: 'seven_day' }, stopped: [] })}\n`)
   })
 

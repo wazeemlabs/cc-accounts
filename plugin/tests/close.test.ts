@@ -86,9 +86,9 @@ describe('/account close: ending them', () => {
     expect(w.killed).toEqual([])
     await w.clock.advance(0)
     await w.clock.advance(500)
-    await w.logged(line => line.startsWith('cc-accounts: closed'))
+    await w.logged(line => line.startsWith('closed'))
     expect(w.killed).toEqual([['kill', '-INT', '20'], ['kill', '-TERM', '21']])
-    expect(w.logs.at(-1)).toBe('cc-accounts: closed Old notes: about 300 MB freed.')
+    expect(w.logs.at(-1)).toBe('closed Old notes: about 300 MB freed.')
   })
 
   test('a session with background work, or working, is closed only with now', async ($, on) => {
@@ -105,7 +105,7 @@ describe('/account close: ending them', () => {
     await $.command.run(run('close render now'))
     await w.clock.advance(0)
     await w.clock.advance(500)
-    await w.logged(line => line.startsWith('cc-accounts: closed Render'))
+    await w.logged(line => line.startsWith('closed Render'))
     expect(w.killed).toEqual([['kill', '-INT', '30']])
   })
 
@@ -116,7 +116,7 @@ describe('/account close: ending them', () => {
     expect((text ?? '').startsWith('Closing Old notes (idle 2d 0h), holding 300 MB.')).toBe(true)
     await w.clock.advance(0)
     await w.clock.advance(500)
-    await w.logged(line => line.startsWith('cc-accounts: closed'))
+    await w.logged(line => line.startsWith('closed'))
     expect(w.killed).toEqual([['kill', '-INT', '20']])
     // Gone now: nothing is stale.
     expect((await $.command.run(run('close stale'))).text).toBe(
@@ -147,8 +147,8 @@ describe('/account close: ending them', () => {
     await $.command.run(run('close old notes'))
     await w.clock.advance(0)
     for (let waited = 0; waited < 7000; waited += 500) await w.clock.advance(500)
-    await w.logged(line => line.startsWith('cc-accounts: could not close'))
+    await w.logged(line => line.startsWith('could not close'))
     expect(w.killed).toEqual([['kill', '-INT', '20'], ['kill', '-INT', '20'], ['kill', '-TERM', '20']])
-    expect(w.logs.at(-1)).toBe('cc-accounts: could not close Old notes (still running after SIGINT, SIGINT, SIGTERM); it runs on.')
+    expect(w.logs.at(-1)).toBe('could not close Old notes (still running after SIGINT, SIGINT, SIGTERM); it runs on.')
   })
 })

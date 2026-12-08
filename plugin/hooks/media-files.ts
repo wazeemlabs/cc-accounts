@@ -40,16 +40,18 @@ export function mediaPaths(call: Call): string[] {
   return []
 }
 
-// The largest box within MAX_COLUMNS by MAX_ROWS that keeps the picture's
-// shape: the terminal stretches a picture to fill its box.
-export function boxFor(width: number, height: number): { columns: number; rows: number } {
-  let columns = MAX_COLUMNS
+// The largest box within MAX_COLUMNS (or a narrower `maxColumns`) by
+// MAX_ROWS that keeps the picture's shape: the terminal stretches a picture
+// to fill its box.
+export function boxFor(width: number, height: number, maxColumns = MAX_COLUMNS): { columns: number; rows: number } {
+  const most = Math.max(1, Math.min(MAX_COLUMNS, maxColumns))
+  let columns = most
   let rows = Math.round((columns * height) / width / CELL_ASPECT)
   if (rows > MAX_ROWS) {
     rows = MAX_ROWS
     columns = Math.round((rows * CELL_ASPECT * width) / height)
   }
-  return { columns: Math.max(1, Math.min(MAX_COLUMNS, columns)), rows: Math.max(1, rows) }
+  return { columns: Math.max(1, Math.min(most, columns)), rows: Math.max(1, rows) }
 }
 
 let cacheDir: Promise<string> | undefined

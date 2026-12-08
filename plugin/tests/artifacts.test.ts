@@ -62,7 +62,7 @@ describe('the artifacts a conversation published', () => {
   })
 
   test("an Artifact call on another account's artifact reads who owns it; a call on one of its own or on none reads nothing", () => {
-    expect(callContext({ action: 'watch', url: PAGE }, [NOTE], '2')).toContain(`cc-accounts: this conversation published ${PAGE} (owned by 1, source /work/page.html), and it now runs on the 2 account.`)
+    expect(callContext({ action: 'watch', url: PAGE }, [NOTE], '2')).toContain(`this conversation published ${PAGE} (owned by 1, source /work/page.html), and it now runs on the 2 account.`)
     expect(callContext({ action: 'watch', url: PAGE }, [NOTE], '1')).toBeUndefined()
     expect(callContext({ action: 'list' }, [NOTE], '2')).toBeUndefined()
     expect(callContext({ url: BOARD }, [NOTE], '2')).toBeUndefined()

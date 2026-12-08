@@ -116,7 +116,7 @@ describe('sessions keep off a spare account', () => {
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request())
-    expect(w.logs.at(-1)).toBe('cc-accounts: 1 is kept spare and 2 has room; moving this conversation to 2.')
+    expect(w.logs.at(-1)).toBe('1 is kept spare and 2 has room; moving this conversation to 2.')
   })
 
   test('a session on a spare account stays while no other account has room below the take line', async ($, on) => {
@@ -141,7 +141,7 @@ describe('sessions keep off a spare account', () => {
     await w.clock.advance(0)
     expect(w.files.get(BY_SESSION)).toBe('2\n')
     expect(w.logs.at(-1)).toBe(
-      "cc-accounts: 1's 5-hour window is at 10% and its weekly window at 55%, at its 50% cap; moving this conversation to 2.",
+      "1's 5-hour window is at 10% and its weekly window at 55%, at its 50% cap; moving this conversation to 2.",
     )
   })
 
@@ -183,7 +183,7 @@ describe('sessions keep off a spare account', () => {
     await w.clock.advance(0)
     expect(w.files.has(SWITCH)).toBe(false)
     expect(w.logs).toContain(
-      "cc-accounts: 1's 5-hour window is at 91% and its weekly window at 20%, and no other account has room to move to.",
+      "1's 5-hour window is at 91% and its weekly window at 20%, and no other account has room to move to.",
     )
   })
 
@@ -217,7 +217,7 @@ describe('sessions keep off a spare account', () => {
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.files.has(SWITCH)).toBe(false)
-    expect(w.logs).toContain(`cc-accounts: ${spareFile(ROOT)} is not a spare file; no account is kept spare.`)
+    expect(w.logs).toContain(`${spareFile(ROOT)} is not a spare file; no account is kept spare.`)
   })
 })
 

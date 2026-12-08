@@ -32,7 +32,7 @@ describe('a lighter session makes room for a heavier one', () => {
     expect(w.files.get(BY_SESSION)).toBe('2\n')
     expect(w.killed).toEqual([SIGINT])
     expect(w.logs).toContain(
-      "cc-accounts: 1's 5-hour window is at 78% and its weekly window at 0%, and heavy (priority 3) on it outweighs this project " +
+      "1's 5-hour window is at 78% and its weekly window at 0%, and heavy (priority 3) on it outweighs this project " +
         '(priority 1); moving this conversation to 2.',
     )
   })
@@ -119,7 +119,7 @@ describe('/account priority', () => {
     w.files.set(priorityFile(ROOT), '{"/work": "high"}')
     await $.session.start(START)
     expect((await $.command.run(run('priority'))).text?.split('\n')[0]).toBe('This project, work, counts at 1, the default.')
-    expect(w.logs).toContain(`cc-accounts: ${priorityFile(ROOT)} is not a priorities file; every project counts at 1.`)
+    expect(w.logs).toContain(`${priorityFile(ROOT)} is not a priorities file; every project counts at 1.`)
   })
 })
 

@@ -72,7 +72,7 @@ describe('what a reload keeps', () => {
       ui: { log: (text: string, options?: { to?: string }) => { if (options?.to === 'debug') logged.push(text) } },
     }
     await save(refusing as never, newState())
-    expect(logged).toEqual(["cc-accounts: could not save this session's switching state for a reload (store full)."])
+    expect(logged).toEqual(["could not save this session's switching state for a reload (store full)."])
   })
 
   test('a saved value of another shape is dropped, not trusted', () => {

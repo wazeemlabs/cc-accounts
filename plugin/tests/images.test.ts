@@ -48,6 +48,13 @@ describe('the box a picture is drawn in', () => {
     expect(boxFor(270, 480)).toEqual({ columns: 33, rows: MAX_ROWS })
   })
 
+  test('a narrower pane holds the box to its width, keeping the shape', () => {
+    // 1600x900 in 40 columns: 40 * 900 / 1600 / 2.1 = 10.7 rows.
+    expect(boxFor(1600, 900, 40)).toEqual({ columns: 40, rows: 11 })
+    expect(boxFor(1600, 900, 200)).toEqual({ columns: MAX_COLUMNS, rows: 21 })
+    expect(boxFor(1600, 900, 0).columns).toBe(1)
+  })
+
   test('extreme shapes stay within 1 cell and the limits', () => {
     expect(boxFor(10000, 1)).toEqual({ columns: MAX_COLUMNS, rows: 1 })
     expect(boxFor(1, 10000)).toEqual({ columns: 1, rows: MAX_ROWS })

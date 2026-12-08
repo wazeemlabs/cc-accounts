@@ -77,7 +77,7 @@ describe('an account that reads full is asked before a session gives up on it', 
     await w.clock.advance(0)
     expect(w.probes.asked).toEqual(['2'])
     expect(w.files.get(BY_SESSION)).toBe('1\n')
-    expect(w.logs.at(-1)).toBe("cc-accounts: 1's 5-hour window is at 95% and its weekly window at 0%, and no other account has room to move to.")
+    expect(w.logs.at(-1)).toBe("1's 5-hour window is at 95% and its weekly window at 0%, and no other account has room to move to.")
   })
 
   test('an account is asked once in ten minutes, however many turns end', async ($, on) => {
@@ -134,7 +134,7 @@ describe('an account that reads full is asked before a session gives up on it', 
     limits(w, 95)
     await turn($, w, [])
     await w.clock.advance(0)
-    expect(w.logs.some(line => line.startsWith('cc-accounts: could not ask 2 whether it has room ('))).toBe(true)
+    expect(w.logs.some(line => line.startsWith('could not ask 2 whether it has room ('))).toBe(true)
     expect(w.files.get(BY_SESSION)).toBe('1\n')
     expect(w.killed).toEqual([])
   })

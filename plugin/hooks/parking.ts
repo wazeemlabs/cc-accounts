@@ -110,7 +110,7 @@ export async function wakeParked($: EngineInterface, ctx: Context, now: number):
     if (sessionId !== me && !running.has(sessionId)) continue
     const folder = folderOf(text)
     if (folder === undefined) {
-      if (await take($, file)) $.ui.log(`cc-accounts: ${file} is not a parked session's record; it was removed.`)
+      if (await take($, file)) $.ui.log(`${file} is not a parked session's record; it was removed.`)
       continue
     }
     if (woken.has(folder) || overrun(folder) !== undefined || !(await take($, file))) continue
@@ -122,17 +122,17 @@ export async function wakeParked($: EngineInterface, ctx: Context, now: number):
       // on, such as /account's command.run.
       $.clock.after(0, () => {
         $.prompt.submit({ text: message }).catch((error: unknown) => {
-          $.ui.log(`cc-accounts: could not tell this session to carry on (${describeError(error)}); write to it to go on.`)
+          $.ui.log(`could not tell this session to carry on (${describeError(error)}); write to it to go on.`)
         })
       })
       continue
     }
     const sent = await $.session.send({ to: { sessionId }, text: message })
     if (sent.isDelivered) {
-      $.ui.log(`cc-accounts: woke session ${sessionId}: ${projectName(folder)} is within its budget again.`, { to: 'debug' })
+      $.ui.log(`woke session ${sessionId}: ${projectName(folder)} is within its budget again.`, { to: 'debug' })
     } else {
       await writeAtomic($, file, text)
-      $.ui.log(`cc-accounts: could not wake session ${sessionId} (${sent.reason}); the next check tries again.`, { to: 'debug' })
+      $.ui.log(`could not wake session ${sessionId} (${sent.reason}); the next check tries again.`, { to: 'debug' })
     }
   }
 }

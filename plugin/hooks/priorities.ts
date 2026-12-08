@@ -93,12 +93,12 @@ export async function readPriorities($: EngineInterface, root: string): Promise<
   try {
     text = await $.fs.read(file)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not read ${file} (${describeError(error)}); every project counts at ${DEFAULT_WEIGHT}.`)
+    $.ui.log(`could not read ${file} (${describeError(error)}); every project counts at ${DEFAULT_WEIGHT}.`)
     return new Map()
   }
   const priorities = parsePriorities(text)
   if (priorities === undefined) {
-    $.ui.log(`cc-accounts: ${file} is not a priorities file; every project counts at ${DEFAULT_WEIGHT}.`)
+    $.ui.log(`${file} is not a priorities file; every project counts at ${DEFAULT_WEIGHT}.`)
     return new Map()
   }
   return priorities

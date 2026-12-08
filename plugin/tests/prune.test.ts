@@ -4,7 +4,7 @@ import { HOME, ROOT, SESSION, START, SUPERVISED, cost, turn, world } from './wor
 const PROJECTS = `${HOME}/.claude-shared/projects`
 const common = ['--projects', PROJECTS, '--lock', `${ROOT}/prune.lock`, '--state', `${ROOT}/prune-state.json`, '--since', `${ROOT}/prune-tails.json`]
 const summary = (count: number) =>
-  `cc-accounts: pruned ${count} transcript${count === 1 ? '' : 's'} to save space; the debug log lists them.`
+  `pruned ${count} transcript${count === 1 ? '' : 's'} to save space; the debug log lists them.`
 
 describe('transcripts are pruned', () => {
   test('a session prunes every transcript that changed when it starts, without waiting for it', async ($, on) => {
@@ -65,25 +65,25 @@ describe('transcripts are pruned', () => {
     )
     await $.session.start(START)
     await w.logged(line => line === summary(2))
-    expect(w.debug).toEqual(['cc-accounts: pruned /p/a.jsonl: 977 MB -> 127 MB', 'cc-accounts: pruned /p/b.jsonl: 27 MB -> 2 MB'])
+    expect(w.debug).toEqual(['pruned /p/a.jsonl: 977 MB -> 127 MB', 'pruned /p/b.jsonl: 27 MB -> 2 MB'])
     expect(w.logs.filter(line => line.includes('pruned'))).toEqual([summary(2)])
   })
 
   test('a prune that fails says why in the transcript', async ($, on) => {
     const w = world(on, SUPERVISED)
-    w.prunes.chunks.push({ stream: 'stderr', text: 'cc-accounts: could not prune /p/a.jsonl (Permission denied)\n' })
+    w.prunes.chunks.push({ stream: 'stderr', text: 'could not prune /p/a.jsonl (Permission denied)\n' })
     w.prunes.code = 1
     await $.session.start(START)
-    await w.logged(line => line.startsWith('cc-accounts: could not prune transcripts'))
-    expect(w.logs.at(-1)).toBe('cc-accounts: could not prune transcripts (cc-accounts: could not prune /p/a.jsonl (Permission denied)).')
+    await w.logged(line => line.startsWith('could not prune transcripts'))
+    expect(w.logs.at(-1)).toBe('could not prune transcripts (could not prune /p/a.jsonl (Permission denied)).')
   })
 
   test('a prune that fails without a word gives its exit code', async ($, on) => {
     const w = world(on, SUPERVISED)
     w.prunes.code = 2
     await $.session.start(START)
-    await w.logged(line => line.startsWith('cc-accounts: could not prune transcripts'))
-    expect(w.logs.at(-1)).toBe('cc-accounts: could not prune transcripts (exit 2).')
+    await w.logged(line => line.startsWith('could not prune transcripts'))
+    expect(w.logs.at(-1)).toBe('could not prune transcripts (exit 2).')
   })
 
   for (const [how, code, signal] of [['its handler exits 143', 143, null], ['it dies of the signal', null, 'SIGTERM']] as const) {
@@ -92,7 +92,7 @@ describe('transcripts are pruned', () => {
       w.prunes.code = code
       w.prunes.signal = signal
       await $.session.start(START)
-      await w.logged(line => line === 'cc-accounts: a transcript prune was stopped; the next session start carries on.')
+      await w.logged(line => line === 'a transcript prune was stopped; the next session start carries on.')
       expect(w.logs.some(line => line.includes('could not prune'))).toBe(false)
     })
   }
@@ -102,7 +102,7 @@ describe('transcripts are pruned', () => {
     await $.session.start(START)
     await turn($, w, [])
     // The session start's prune and the turn end's each say so, and start nothing.
-    await w.logged(line => line === 'cc-accounts: transcripts are not pruned (CCA_PRUNE=off).', 2)
+    await w.logged(line => line === 'transcripts are not pruned (CCA_PRUNE=off).', 2)
     expect(w.prunes.argv).toHaveLength(0)
   })
 })

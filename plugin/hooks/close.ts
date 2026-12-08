@@ -71,10 +71,10 @@ export async function closeAll($: EngineInterface, rows: readonly SessionRow[]):
   const closed = rows.filter((_, index) => results[index] === undefined)
   if (closed.length > 0) {
     const freed = closed.reduce((sum, row) => sum + row.ownKb + row.helperKb, 0)
-    $.ui.log(`cc-accounts: closed ${closed.map(label).join(', ')}: about ${memoryText(freed)} freed.`)
+    $.ui.log(`closed ${closed.map(label).join(', ')}: about ${memoryText(freed)} freed.`)
   }
   for (const [index, row] of rows.entries()) {
-    if (results[index] !== undefined) $.ui.log(`cc-accounts: could not close ${label(row)} (${results[index]}); it runs on.`)
+    if (results[index] !== undefined) $.ui.log(`could not close ${label(row)} (${results[index]}); it runs on.`)
   }
 }
 

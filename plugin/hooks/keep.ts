@@ -55,7 +55,7 @@ async function ownArgs($: EngineInterface, target: string, sessionId: string): P
   const ctx = await context($)
   const account = ctx?.accounts.find(candidate => candidate.name === target)
   if (ctx === undefined || account === undefined) {
-    $.ui.log(`cc-accounts: account ${target} is not on record, so this conversation is not given to it; Claude Code may ask to change login or copy it.`)
+    $.ui.log(`account ${target} is not on record, so this conversation is not given to it; Claude Code may ask to change login or copy it.`)
     return undefined
   }
   return [...transcriptArgs(ctx), '--config', configFileOf(account, ctx.home), '--session', sessionId]
@@ -89,9 +89,9 @@ export async function keptNow($: EngineInterface): Promise<Kept> {
   try {
     const value: unknown = await $.session.model()
     model = typeof value === 'string' && MODEL.test(value) ? value : undefined
-    if (model === undefined) $.ui.log(`cc-accounts: this session's model (${JSON.stringify(value)}) is not one to pass on; the move keeps Claude Code's setting.`)
+    if (model === undefined) $.ui.log(`this session's model (${JSON.stringify(value)}) is not one to pass on; the move keeps Claude Code's setting.`)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not read this session's model (${describeError(error)}); the move keeps Claude Code's setting.`)
+    $.ui.log(`could not read this session's model (${describeError(error)}); the move keeps Claude Code's setting.`)
   }
   const ctx = await context($)
   if (ctx === undefined) return { model, effort: undefined }
@@ -102,7 +102,7 @@ export async function keptNow($: EngineInterface): Promise<Kept> {
     `grep -h '"type":"api-request"' "$f" | grep -E '${MAIN_SOURCE_PATTERN}' | tail -n 1`,
   )
   if (exitCode !== 0) {
-    $.ui.log(`cc-accounts: could not read this session's effort (${stderr.trim()}); the move keeps Claude Code's setting.`)
+    $.ui.log(`could not read this session's effort (${stderr.trim()}); the move keeps Claude Code's setting.`)
     return { model, effort: undefined }
   }
   return { model, effort: effortIn(stdout) }
@@ -116,7 +116,7 @@ export async function writeKept($: EngineInterface, switchFile: string, target: 
     const kept = await keptNow($)
     await writeAtomic($, keptFile(switchFile), formatKept(kept) + formatOwn(await ownArgs($, target, sessionId)))
   } catch (error) {
-    $.ui.log(`cc-accounts: could not keep this session's model and effort for the move, or give the conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
+    $.ui.log(`could not keep this session's model and effort for the move, or give the conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
   }
 }
 
@@ -144,7 +144,7 @@ export async function remember($: EngineInterface, root: string, last: string | 
     await writeAtomic($, file, text)
     return text
   } catch (error) {
-    $.ui.log(`cc-accounts: could not record this session's model and effort (${describeError(error)}); reopened, it starts on Claude Code's setting.`)
+    $.ui.log(`could not record this session's model and effort (${describeError(error)}); reopened, it starts on Claude Code's setting.`)
     return last
   }
 }

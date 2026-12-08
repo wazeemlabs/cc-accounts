@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.37.0 (2026-12-08)
+
+- A video plays in a player pane of its own instead of its row. In a terminal that is not fullscreen, a row is printed into scrollback once Claude moves on, and a video pressed there could not be shown: each frame was refused, and before 0.36.1 every refusal was logged, twelve lines a second, until the session ended. The pane fits the video to its width, has a stop button, closes when the video ends, and closing it stops the video.
+- A video the player cannot show stops after two seconds of refused frames, and says why in the debug log alone; a resize's few refusals no longer stop it.
+- Log lines no longer read `cc-accounts: cc-accounts:`: Claude Code leads each plugin's line with its name, so the plugin no longer writes it again. What the model reads (a refused tool call, a wake message, an artifact note) keeps its `cc-accounts:`.
+
 ## 0.36.2 (2026-12-08)
 
 - A video's first frame keeps its shape within 640 pixels a side; a portrait video's came out 640 wide and over 1100 tall.

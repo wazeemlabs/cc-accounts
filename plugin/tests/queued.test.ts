@@ -72,7 +72,7 @@ describe('a move the balancer queued is decided again at each turn end', () => {
     await turn($, w, [SHELL])
     expect(w.files.get(BY_SESSION)).toBe('1\n')
     expect(w.statuses.at(-1)).toBe('account 1 · 5h 10%, week 20%')
-    expect(w.logs.at(-1)).toBe('cc-accounts: nothing calls for the move to 2 any more; this conversation stays on 1.')
+    expect(w.logs.at(-1)).toBe('nothing calls for the move to 2 any more; this conversation stays on 1.')
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.files.has(SWITCH)).toBe(false)
@@ -165,7 +165,7 @@ describe('what a reload keeps of who asked for a queued move', () => {
     limits(w, 10, 20)
     await turn($, w, [SHELL])
     expect(w.files.get(BY_SESSION)).toBe('1\n')
-    expect(w.logs.at(-1)).toBe('cc-accounts: nothing calls for the move to 2 any more; this conversation stays on 1.')
+    expect(w.logs.at(-1)).toBe('nothing calls for the move to 2 any more; this conversation stays on 1.')
   })
 
   test('a queued move an older plugin saved, with no word of who asked, is kept as a person\'s', async ($, on) => {

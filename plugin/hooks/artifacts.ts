@@ -128,7 +128,7 @@ export async function afterCall<Answer extends { result?: unknown; deny?: string
     const said = callContext(input, await readNotes($, root, sessionId), account)
     return said === undefined ? answer : { ...answer, context: [...(answer.context ?? []), said] }
   } catch (error) {
-    $.ui.log(`cc-accounts: could not note an artifact (${describeError(error)}).`)
+    $.ui.log(`could not note an artifact (${describeError(error)}).`)
     return answer
   }
 }
@@ -144,7 +144,7 @@ export async function readNotes($: EngineInterface, root: string, sessionId: str
   if (!(await $.fs.exists(file))) return []
   const notes = parseNotes(await $.fs.read(file))
   if (notes === undefined) {
-    $.ui.log(`cc-accounts: ${file} is not a list of artifacts; noting them afresh.`, { to: 'debug' })
+    $.ui.log(`${file} is not a list of artifacts; noting them afresh.`, { to: 'debug' })
     return []
   }
   return notes

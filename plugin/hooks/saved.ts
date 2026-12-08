@@ -76,7 +76,7 @@ export async function save($: EngineInterface, state: SwitchState): Promise<void
   try {
     await $.state.set(SWITCHING, snapshot(state))
   } catch (error) {
-    $.ui.log(`cc-accounts: could not save this session's switching state for a reload (${describeError(error)}).`, { to: 'debug' })
+    $.ui.log(`could not save this session's switching state for a reload (${describeError(error)}).`, { to: 'debug' })
   }
 }
 

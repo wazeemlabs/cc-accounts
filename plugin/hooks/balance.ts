@@ -102,7 +102,7 @@ export async function startOrDefault($: EngineInterface, ctx: Context, preferred
   try {
     return await publishStart($, ctx)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not work out where new sessions start (${describeError(error)}).`)
+    $.ui.log(`could not work out where new sessions start (${describeError(error)}).`)
     return preferred
   }
 }
@@ -161,7 +161,7 @@ export async function balance($: EngineInterface, state: SwitchState, stopped: b
   if (plan !== undefined) return move($, state, ctx, plan)
   if (pending === undefined) return
   await dropSwitch($, state, ctx)
-  $.ui.log(`cc-accounts: nothing calls for the move to ${pending.target} any more; this conversation stays on ${ctx.current.name}.`)
+  $.ui.log(`nothing calls for the move to ${pending.target} any more; this conversation stays on ${ctx.current.name}.`)
 }
 
 // A move the balancer would make now: where to, how the process ends for
@@ -173,7 +173,7 @@ async function move($: EngineInterface, state: SwitchState, ctx: Context, plan: 
   const asked = await requestSwitch($, state, ctx, exit, { target, force, stop, by: 'balancer' })
   const waits = asked.kind === 'queued'
   if (waits) $.ui.status(`account ${from}, moving to ${target}`)
-  $.ui.log(`cc-accounts: ${why}; moving this conversation to ${target}${waits ? ' once its background work ends' : ''}.`)
+  $.ui.log(`${why}; moving this conversation to ${target}${waits ? ' once its background work ends' : ''}.`)
 }
 
 // The live sessions, with this one on the account it runs on: a queued move
@@ -232,7 +232,7 @@ async function planMove(
   const window = stop !== undefined && 'window' in stop ? stop.window : full ?? tight ?? 'five_hour'
   if (stop === undefined && waitsForReset(reading, tight, now, cap)) {
     $.ui.log(
-      `cc-accounts: ${from}'s ${describeWindows(reading, now)}, but the ${windowName(window)} window resets within ` +
+      `${from}'s ${describeWindows(reading, now)}, but the ${windowName(window)} window resets within ` +
         `${POLICY.resetGraceMs / 60_000} minutes; staying.`,
     )
     return undefined
@@ -260,7 +260,7 @@ async function planMove(
       : `${from}'s ${describeWindows(reading, now)}${capNote(reading, full, cap, now)}`
   if (target === undefined) {
     // Making room is a courtesy: with nowhere better to go, the session stays quietly.
-    if (heavier === undefined) $.ui.log(`cc-accounts: ${why}, and no other account has room to move to.`)
+    if (heavier === undefined) $.ui.log(`${why}, and no other account has room to move to.`)
     return undefined
   }
   state.waiting = undefined
@@ -303,7 +303,7 @@ export async function recheck($: EngineInterface, state: SwitchState): Promise<v
     if (windowAtLimit(reading, now) === undefined) {
       state.waiting = undefined
       await save($, state)
-      $.ui.log(`cc-accounts: ${from}'s ${windowName(stop.window)} window has room again; this conversation goes on.`)
+      $.ui.log(`${from}'s ${windowName(stop.window)} window has room again; this conversation goes on.`)
       await $.prompt.submit({ text: resumeText(from, stop.window) })
       return
     }
@@ -358,7 +358,7 @@ async function stranded(
     : desktop
       ? `${target} has room: close this conversation here, then reopen it in VS Code and type /account ${target}, or run ${command} in a terminal.`
       : `${target} has room: go on with this conversation in a terminal with ${command}.`
-  $.ui.log(`cc-accounts: ${why}, and this session cannot move: ${cause}. ${next}`)
+  $.ui.log(`${why}, and this session cannot move: ${cause}. ${next}`)
   state.strandedNote = ` · cannot move${target === undefined ? '' : `; ${target} has room`}`
   $.ui.status(accountStatus(from, reading, now, state.strandedNote, await ownContext($)))
 }
@@ -381,7 +381,7 @@ async function hurry($: EngineInterface, state: SwitchState): Promise<void> {
   if (stop === undefined) return
   if ('error' in stop) await block($, ctx.root, from, scopeOf(stop.error, await sessionFamily($, state.answered)), stop.error, now)
   state.pending = { ...pending, force: true, stop }
-  $.ui.log(`cc-accounts: ${from} stopped the last turn; moving this conversation to ${pending.target} now, stopping its background work.`)
+  $.ui.log(`${from} stopped the last turn; moving this conversation to ${pending.target} now, stopping its background work.`)
 }
 
 // With nothing pressing on its account: move to an account whose week resets

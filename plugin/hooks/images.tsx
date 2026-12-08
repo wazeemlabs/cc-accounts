@@ -5,7 +5,7 @@
 // into the PNG file an Image reads; videos and sounds are players.tsx's.
 import type { EngineInterface, On, RenderElement } from 'claude-code'
 import { boxFor, cache, cacheName, kindOf, mediaPaths, once, type Call } from './media-files'
-import { playerRow } from './players'
+import { playerRow, registerPlayer } from './players'
 
 // Longest side of the copy drawn: enough for 80 columns on a Retina screen.
 const LONG_SIDE = '1600'
@@ -80,6 +80,8 @@ function isMac($: EngineInterface): Promise<boolean> {
 }
 
 export function registerImages(on: On): void {
+  registerPlayer(on)
+
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     const row = await next(e)
     return (await isMac($)) ? draw($, e, row, [e.props], e.props.tool_use_id) : row

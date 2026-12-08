@@ -50,7 +50,7 @@ export async function sessionFamily($: EngineInterface, answered: string | undef
   try {
     setting = (await $.config.list()).find(row => row.key === 'model')?.value
   } catch (error) {
-    $.ui.log(`cc-accounts: could not read this session's model setting (${describeError(error)}).`)
+    $.ui.log(`could not read this session's model setting (${describeError(error)}).`)
   }
   const named = typeof setting === 'string' ? familyOf(setting) : undefined
   return named ?? (answered === undefined ? undefined : familyOf(answered))
@@ -92,7 +92,7 @@ const TAIL_BYTES = 1024 * 1024
 export async function turnFailure($: EngineInterface, ctx: Context): Promise<string | undefined> {
   const { exitCode, stdout, stderr, isStdoutTruncated } = await runOnTranscript($, ctx.shared, await $.session.id(), `tail -c ${TAIL_BYTES} "$f"`)
   if (exitCode !== 0 || isStdoutTruncated) {
-    $.ui.log(`cc-accounts: could not read why the last turn failed (${isStdoutTruncated ? 'the transcript tail was cut' : stderr.trim()}).`)
+    $.ui.log(`could not read why the last turn failed (${isStdoutTruncated ? 'the transcript tail was cut' : stderr.trim()}).`)
     return undefined
   }
   return failureIn(stdout)
@@ -164,7 +164,7 @@ async function readFailure($: EngineInterface, file: string, account: string): P
   try {
     value = JSON.parse(await $.fs.read(file))
   } catch (error) {
-    $.ui.log(`cc-accounts: ${file} is not a failure record (${describeError(error)}); ${account} counts as working.`)
+    $.ui.log(`${file} is not a failure record (${describeError(error)}); ${account} counts as working.`)
     return undefined
   }
   if (!isObject(value) || typeof value.at !== 'number' || typeof value.error !== 'string') return undefined

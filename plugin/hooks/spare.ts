@@ -68,12 +68,12 @@ export async function readSpares($: EngineInterface, root: string): Promise<Map<
   try {
     text = await $.fs.read(file)
   } catch (error) {
-    $.ui.log(`cc-accounts: could not read ${file} (${describeError(error)}); no account is kept spare.`)
+    $.ui.log(`could not read ${file} (${describeError(error)}); no account is kept spare.`)
     return new Map()
   }
   const spares = parseSpares(text)
   if (spares === undefined) {
-    $.ui.log(`cc-accounts: ${file} is not a spare file; no account is kept spare.`)
+    $.ui.log(`${file} is not a spare file; no account is kept spare.`)
     return new Map()
   }
   return spares

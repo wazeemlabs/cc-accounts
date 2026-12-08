@@ -145,7 +145,7 @@ export async function readRecord($: EngineInterface, state: SwitchState): Promis
   if (!(await $.fs.exists(file))) return
   const found = parseRecord(await $.fs.read(file))
   if (found === undefined) {
-    $.ui.log(`cc-accounts: ${file} is not a task list; /account goes by the background work it saw start.`)
+    $.ui.log(`${file} is not a task list; /account goes by the background work it saw start.`)
     return
   }
   if (found.kind !== 'tasks') return
@@ -228,7 +228,7 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
     try {
       await $.command.run({ command: 'exit', args: '' })
     } catch (error) {
-      $.ui.log(`cc-accounts: /exit failed (${describeError(error)}); exit and cca will switch.`)
+      $.ui.log(`/exit failed (${describeError(error)}); exit and cca will switch.`)
     }
     return
   }
@@ -240,7 +240,7 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
   })
   if (failure === undefined) return
   $.ui.log(
-    `cc-accounts: could not end this session (${failure}), so it runs on as it is; ` +
+    `could not end this session (${failure}), so it runs on as it is; ` +
       `close this tab and reopen the conversation to move it to ${target}.`,
   )
   await withdraw($, exit)
@@ -258,7 +258,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       wait = await waitingFor($, state)
     } catch (error) {
       // The pending switch stays; the next turn's end tries it again.
-      $.ui.log(`cc-accounts: the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
+      $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
       return
     }
     if (wait.turn || wait.tasks.length > 0) return
@@ -288,7 +288,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     const stopped = tasks.filter(task => !isLostWatch(task.description, left)).map(nameTask)
     await runExit($, state, pending, { from, to: target, stop, interrupted: false, stopped, left, browser: state.browser })
   } catch (error) {
-    $.ui.log(`cc-accounts: the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
+    $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
   } finally {
     state.ending = false
   }

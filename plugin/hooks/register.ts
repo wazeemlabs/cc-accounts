@@ -38,7 +38,7 @@ async function park(
     $.ui.log(parkedText(found.project, found.plan, now))
     $.ui.status(`account ${ctx.current?.name ?? '(unknown)'} · parked: ${projectName(found.project.folder)} over budget`)
   } else if (found === undefined && was !== undefined) {
-    $.ui.log(`cc-accounts: ${projectName(was.folder)} is within its budget again; this session goes on.`)
+    $.ui.log(`${projectName(was.folder)} is within its budget again; this session goes on.`)
     $.ui.status(`account ${ctx.current?.name ?? '(unknown)'}`)
   }
   return found
@@ -62,7 +62,7 @@ async function check($: EngineInterface, parked: Parked): Promise<void> {
     await wakeParked($, ctx, now)
   } catch (error) {
     // Reported; the next check tries again.
-    $.ui.log(`cc-accounts: could not check whether this session may go on (${describeError(error)}).`)
+    $.ui.log(`could not check whether this session may go on (${describeError(error)}).`)
   }
 }
 
@@ -78,7 +78,7 @@ function watchForRoom($: EngineInterface, state: ReturnType<typeof newState>, wa
     recheck($, state)
       .catch((error: unknown) => {
         // Reported; the next check tries again.
-        $.ui.log(`cc-accounts: could not check whether this session can go on (${describeError(error)}).`)
+        $.ui.log(`could not check whether this session can go on (${describeError(error)}).`)
       })
       .finally(() => watchForRoom($, state, waiting))
   })
@@ -137,7 +137,7 @@ export const register: Register = on => {
     if (ctx !== undefined && !reloaded && !probing) void prune($, ctx, { all: true })
     return result
   }).catch(async ($, e, next) => {
-    $.ui.log(`cc-accounts: could not record this session's account (${describeError(next.error)}).`)
+    $.ui.log(`could not record this session's account (${describeError(next.error)}).`)
     return next(e)
   })
 
@@ -163,7 +163,7 @@ export const register: Register = on => {
   }).catch(async ($, e, next) => {
     // The turn is still counted once it was; only its mark is missing, so a
     // turn that ends without a Stop hook keeps the work listed before it.
-    $.ui.log(`cc-accounts: could not mark this turn's start (${describeError(next.error)}).`)
+    $.ui.log(`could not mark this turn's start (${describeError(next.error)}).`)
     return next(e)
   })
 
@@ -187,7 +187,7 @@ export const register: Register = on => {
       await balance($, state, e.reason === 'error')
     } catch (error) {
       // Reported, and the session stays where it is: the next turn's end checks again.
-      $.ui.log(`cc-accounts: could not check this account's usage (${describeError(error)}).`)
+      $.ui.log(`could not check this account's usage (${describeError(error)}).`)
     }
     const ctx = await context($)
     if (ctx !== undefined) {
@@ -205,7 +205,7 @@ export const register: Register = on => {
         await wakeParked($, ctx, now)
       } catch (error) {
         // Reported; the turn's cost is uncounted and the session goes on unparked until the next turn's end.
-        $.ui.log(`cc-accounts: could not count this turn against its budget (${describeError(error)}).`)
+        $.ui.log(`could not count this turn against its budget (${describeError(error)}).`)
       }
       await startOrDefault($, ctx, undefined)
       remembered = await remember($, ctx.root, remembered)
@@ -223,7 +223,7 @@ export const register: Register = on => {
     if (state.pending !== undefined) await $.clock.after(0, () => carryOut($, state))
     return result
   }).catch(async ($, e, next) => {
-    $.ui.log(`cc-accounts: could not finish this turn's checks (${describeError(next.error)}).`)
+    $.ui.log(`could not finish this turn's checks (${describeError(next.error)}).`)
     return next(e)
   })
 
@@ -241,7 +241,7 @@ export const register: Register = on => {
     }
     return result
   }).catch(async ($, e, next) => {
-    $.ui.log(`cc-accounts: could not save this account's usage (${describeError(next.error)}).`)
+    $.ui.log(`could not save this account's usage (${describeError(next.error)}).`)
     return next(e)
   })
 
@@ -258,7 +258,7 @@ export const register: Register = on => {
           await noteRefused($, ctx, await $.session.id(), await $.session.root())
           parked.timer = $.clock.every(WAKE_MS, () => void check($, parked))
         }
-        return { deny: parkedText(found.project, found.plan, now) }
+        return { deny: `cc-accounts: ${parkedText(found.project, found.plan, now)}` }
       }
       if (ctx !== undefined && parked.refused) {
         stopChecking(parked)
@@ -283,7 +283,7 @@ export const register: Register = on => {
     }
     return answer
   }).catch(async ($, e, next) => {
-    $.ui.log(`cc-accounts: could not note what a ${e.tool} call started (${describeError(next.error)}).`)
+    $.ui.log(`could not note what a ${e.tool} call started (${describeError(next.error)}).`)
     return next(e)
   })
 

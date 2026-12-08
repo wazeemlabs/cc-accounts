@@ -1,11 +1,13 @@
 // Videos and sounds Claude sends (SendUserFile) get a row under the tool's
-// row that plays them on a press, one at a time. A video plays in place:
-// ffmpeg writes its frames, at FPS, to one raw file it renames over the last
-// (so a frame is never read half written), and the row's Image is swapped
-// to each new frame (`$.ui.blit`) while ffmpeg plays the sound. Ghostty and
-// kitty draw it; elsewhere the row is its text. A sound plays with afplay,
-// or with ffmpeg for a format afplay cannot read (Ogg, Opus).
-import type { EngineInterface, ImageBlitArgs, RenderElement } from 'claude-code'
+// row with a play button; one plays at a time. A video plays in a pane of its
+// own (PLAYER), not in its row: a finished row is printed into the terminal's
+// scrollback, where nothing can repaint it. ffmpeg writes its frames, at FPS,
+// to one raw file it renames over the last (so a frame is never read half
+// written), the pane's Image is swapped to each new one (`$.ui.blit`), and
+// ffmpeg plays the sound. Ghostty and kitty draw it; elsewhere the pane shows
+// the path. A sound plays with afplay, or with ffmpeg for a format afplay
+// cannot read (Ogg, Opus).
+import type { EngineInterface, ImageBlitArgs, ImageSource, On, RenderElement } from 'claude-code'
 import { boxFor, cache, cacheName, clock, isMissing, once } from './media-files'
 
 const FPS = 12
@@ -14,15 +16,23 @@ const AFPLAY = /\.(mp3|wav|m4a|aac|flac|aiff?|caf)$/i
 // The decoded frame's longest side: 80 columns of a Retina terminal show
 // about 640 pixels, and a frame stays under a megabyte.
 export const FRAME_SIDE = 640
+export const PLAYER = 'cc-accounts-player'
+// Swaps refused in a row before playing stops: a resize refuses a few until
+// the pane is drawn at its new size; a pane gone refuses every one.
+const REFUSALS_TO_STOP = FPS * 2
 
 type Video = { poster: string; width: number; height: number; seconds: number; hasSound: boolean; frame: { width: number; height: number } }
 // What plays now: `id` is its row and file, so the same file sent twice
 // plays in the row pressed alone.
 type Playing = { id: string; stop: () => void; isStopped: boolean }
+// What the player pane shows: the video, and the source and box it last
+// drew, so a redraw of the pane keeps the current frame.
+type Showing = { path: string; video: Video; source: ImageSource; box: { columns: number; rows: number } }
 
 const videos = new Map<string, Promise<Video>>()
 const sounds = new Map<string, Promise<number>>()
 let playing: Playing | undefined
+let showing: Showing | undefined
 
 // The frame ffmpeg decodes to: within FRAME_SIDE a side, the picture's
 // shape, even sides (what the scaler and rgb24 need).
@@ -104,25 +114,34 @@ function run($: EngineInterface, id: string, path: string, argv: string[], ended
       }
       const end = step.value
       if (!mine.isStopped && (end.code !== 0 || end.signal !== null)) {
-        $.ui.log(`cc-accounts: playing ${path} failed (${end.signal ?? `exit ${end.code}`}): ${said.trim()}`)
+        $.ui.log(`playing ${path} failed (${end.signal ?? `exit ${end.code}`}): ${said.trim()}`)
       }
     } catch (error) {
-      if (!mine.isStopped) $.ui.log(`cc-accounts: playing ${path} failed (${String(error)})`)
+      if (!mine.isStopped) $.ui.log(`playing ${path} failed (${String(error)})`)
     } finally {
       mine.isStopped = true
       if (playing === mine) playing = undefined
-      await ended().catch(error => $.ui.log(`cc-accounts: after playing ${path}: ${String(error)}`))
+      await ended().catch(error => $.ui.log(`after playing ${path}: ${String(error)}`))
       $.ui.invalidate('ui.render')
     }
   })()
   return mine
 }
 
-function playVideo($: EngineInterface, id: string, path: string, video: Video, requestId: string, key: string): void {
+function playVideo($: EngineInterface, id: string, path: string, video: Video): void {
   void (async () => {
-    const { columns, rows } = boxFor(video.width, video.height)
     const { width, height } = video.frame
     const frame = cacheName(await cache($), path, Date.now(), '-playing.rgb')
+    // This playback's own: a later one replaces it, and this one's end must
+    // then leave the pane to it.
+    const show: Showing = { path, video, source: { file: video.poster, format: 'png' }, box: boxFor(video.width, video.height) }
+    showing = show
+    const opened = await $.ui.open({ id: PLAYER, title: path.split('/').pop() ?? path, rows: show.box.rows + 2 })
+    if (!opened.isPlaced) {
+      if (showing === show) showing = undefined
+      $.ui.log(`no room to play ${path}: ${opened.reason}`)
+      return
+    }
     const argv = [
       // Two decode threads: the same CPU as ffmpeg's default, half its memory.
       'ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', '-re', '-i', path,
@@ -132,8 +151,7 @@ function playVideo($: EngineInterface, id: string, path: string, video: Video, r
     ]
     let generation = 0
     let seen = false
-    const swap = (source: ImageBlitArgs['source']) =>
-      $.ui.blit({ requestId, key, source, columns, rows })
+    let refusals = 0
     const ticks = $.clock.every(Math.round(1000 / FPS), () => {
       void (async () => {
         // Until ffmpeg writes its first frame there is no file: not an error.
@@ -141,25 +159,55 @@ function playVideo($: EngineInterface, id: string, path: string, video: Video, r
           if (isMissing(error)) return false
           throw error
         })
-        // A tick that was under way when playing stopped must not cover the
-        // first frame put back.
-        if (!seen || mine.isStopped) return
+        // A tick under way when playing stopped must not swap in a frame.
+        if (!seen || mine.isStopped || showing !== show) return
         generation += 1
-        const swapped = await swap({ file: frame, format: 'rgb', width, height, generation })
-        if (swapped.deny !== undefined && !mine.isStopped) {
-          // No picture here (another surface, or the row was dropped from
-          // the screen): the sound stops with it.
-          $.ui.log(`cc-accounts: ${path} cannot play here (${swapped.deny})`)
+        const source: ImageSource = { file: frame, format: 'rgb', width, height, generation }
+        const swapped = await $.ui.blit({ requestId: PLAYER, key: 'video', source, ...show.box })
+        if (swapped.deny === undefined) {
+          refusals = 0
+          show.source = source
+          return
+        }
+        refusals += 1
+        if (refusals === REFUSALS_TO_STOP && !mine.isStopped) {
+          $.ui.log(`${path} stopped: the player cannot show it (${swapped.deny})`, { to: 'debug' })
           if (playing === mine) stopPlaying()
         }
-      })().catch(error => $.ui.log(`cc-accounts: a frame of ${path} failed (${String(error)})`))
+      })().catch(error => $.ui.log(`a frame of ${path} failed (${String(error)})`, { to: 'debug' }))
     })
     const mine = run($, id, path, argv, async () => {
       ticks.cancel()
-      await swap({ file: video.poster, format: 'png', generation: Date.now() })
+      if (showing === show) {
+        showing = undefined
+        await $.ui.close({ id: PLAYER })
+      }
       await $.process.run(['rm', '-f', frame])
     })
-  })().catch(error => $.ui.log(`cc-accounts: could not play ${path} (${String(error)})`))
+  })().catch(error => $.ui.log(`could not play ${path} (${String(error)})`))
+}
+
+// The player pane: the playing video, fitted to the pane's width, and a stop
+// button. Closing the pane stops it.
+export function registerPlayer(on: On): void {
+  on('ui.render', { component: 'Pane', requestId: PLAYER }, ($, e) => {
+    const { Box, Button, Image, Text } = $.ui.resolve(e)
+    if (showing === undefined) return <Text dimColor>Nothing is playing.</Text>
+    const { path, video } = showing
+    // The box blits must name: refit at each draw, kept for the next swap.
+    showing.box = boxFor(video.width, video.height, e.props.bodyColumns)
+    return (
+      <Box flexDirection="column">
+        <Image key="video" source={showing.source} columns={showing.box.columns} rows={showing.box.rows} alt={path} />
+        <Button key="stop" onPress={() => stopPlaying()}>■ stop <Text dimColor>{clock(video.seconds)}</Text></Button>
+      </Box>
+    )
+  })
+
+  on('ui.close', async ($, e, next) => {
+    if (e.id === PLAYER && showing !== undefined) stopPlaying()
+    return next(e)
+  })
 }
 
 // The row of a video or a sound: its poster or name, and a press that plays
@@ -190,12 +238,11 @@ export async function playerRow(
   }
   const video = await once($, videos, path, mtime => probeVideo($, path, mtime))
   if (video === undefined) return null
-  const key = `video-${path}`
   const { columns, rows } = boxFor(video.width, video.height)
   return (
     <Box flexDirection="column">
-      <Image key={key} source={{ file: video.poster, format: 'png' }} columns={columns} rows={rows} alt={path} />
-      <Button key={`play-${path}`} onPress={toggle(() => playVideo($, id, path, video, requestId, key))}>
+      <Image source={{ file: video.poster, format: 'png' }} columns={columns} rows={rows} alt={path} />
+      <Button key={`play-${path}`} onPress={toggle(() => playVideo($, id, path, video))}>
         {label(video.seconds)}
       </Button>
     </Box>

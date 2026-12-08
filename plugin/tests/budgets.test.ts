@@ -227,7 +227,7 @@ describe('budgets', () => {
     const found = plan(NOW, [account('a', undefined)], [live('1', '/p/legal')], new Map([['1', spent('/p/legal', 70e6)]]), budgets, new Map(), DEFAULT_TOKENS_PER_POINT)
     const project = over(found, budgets, new Map(), '/p/legal')!
     expect(parkedText(project, found, NOW)).toBe(
-      'cc-accounts: legal has spent 10 of the 10 points its sessions may use today (5 by now). This session is parked until the ' +
+      'legal has spent 10 of the 10 points its sessions may use today (5 by now). This session is parked until the ' +
         'allowance catches up or the UTC day turns in 18h 0m. Stop here; do not retry: this session is told when it may go on.',
     )
     expect(budgetLines(found, '/p/legal', NOW)).toEqual([
@@ -332,7 +332,7 @@ describe('a session over its budget is parked between turns', () => {
     // 400,000 output tokens on Opus: 2 M weighted, 0.29 points, past the quarter point allowed at the day's start.
     await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', usage: cost('claude-opus-5-5', 400_000) })
     expect(w.logs.at(-1)).toBe(
-      'cc-accounts: work has spent 0.3 of the 1 points its sessions may use today (0.3 by now). This session is parked until the ' +
+      'work has spent 0.3 of the 1 points its sessions may use today (0.3 by now). This session is parked until the ' +
         'allowance catches up or the UTC day turns in 24h 0m. Stop here; do not retry: this session is told when it may go on.',
     )
     expect(w.statuses.at(-1)).toBe('account 1 · parked: work over budget')
@@ -341,7 +341,7 @@ describe('a session over its budget is parked between turns', () => {
     // Half a day on, 0.75 points are allowed: the next call goes through.
     await w.clock.advance(DAY / 2)
     expect(await $.tool.call(read('Read'))).toEqual({ result: undefined, text: '' })
-    expect(w.logs.at(-1)).toBe('cc-accounts: work is within its budget again; this session goes on.')
+    expect(w.logs.at(-1)).toBe('work is within its budget again; this session goes on.')
     expect(w.statuses.at(-1)).toBe('account 1')
   })
 
