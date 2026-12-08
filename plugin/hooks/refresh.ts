@@ -21,8 +21,9 @@ import { requestSwitch, waitingFor, type SwitchState } from './switching'
 const KEY = 'refresh:'
 // How long after a restart its footprint is read: startup has settled.
 export const SETTLE_MS = 30_000
-// A note older than this is from a restart that never reopened: dropped.
-const NOTE_MS = 10 * 60_000
+// A restart reopens within seconds. A note older than this is from one whose
+// exit failed, and the open that finds it was not that restart's: dropped.
+const NOTE_MS = 2 * 60_000
 
 export type Refresh = { due: boolean; checking: boolean }
 type Note = { before: number | undefined; draft: string; at: number }
@@ -76,18 +77,24 @@ export async function refreshIfDue($: EngineInterface, state: SwitchState, refre
       refresh.due = false
       return
     }
-    const sessionId = await $.session.id()
-    const exit = await exitOf($, sessionId)
-    const ctx = await context($)
-    // A process cca did not start cannot be reopened by it, and a -p run
-    // must end as a script expects, never come back as a session.
-    if (exit === undefined || ctx?.current === undefined || !state.interactive) {
+    // A -p run must end as a script expects, never come back as a session.
+    if (!state.interactive) {
       refresh.due = false
       return
     }
+    // Checked first: while it holds, every turn's end asks again, and these
+    // read only the process's own state.
     const held = await blocker($, state)
     if (held !== undefined) {
       $.ui.log(`restart after compaction waits: ${held}.`, { to: 'debug' })
+      return
+    }
+    const sessionId = await $.session.id()
+    const exit = await exitOf($, sessionId)
+    const ctx = await context($)
+    // A process cca did not start cannot be reopened by it.
+    if (exit === undefined || ctx?.current === undefined) {
+      refresh.due = false
       return
     }
     refresh.due = false
@@ -126,15 +133,17 @@ export async function afterRefresh($: EngineInterface): Promise<void> {
   })
 }
 
-// A compaction of the main conversation makes a restart due. One run as a
-// command (/compact) between turns is acted on at once; one inside a turn
-// (auto) at that turn's end, which register.ts calls refreshIfDue from.
+// A compaction of the main conversation makes a restart due. A /compact (or a
+// plugin's) between turns is acted on at once. An automatic one only at its
+// turn's end, which register.ts calls refreshIfDue from: it can run as a
+// prompt is sent, before the turn that prompt starts is counted, and a
+// restart then would drop the prompt.
 export function registerRefresh(on: On, state: SwitchState, refresh: Refresh): void {
   on('session.compact', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && result.skip === undefined) {
       refresh.due = true
-      if (state.turns === 0) await $.clock.after(0, () => refreshIfDue($, state, refresh))
+      if (e.trigger !== 'auto' && state.turns === 0) await $.clock.after(0, () => refreshIfDue($, state, refresh))
     }
     return result
   })

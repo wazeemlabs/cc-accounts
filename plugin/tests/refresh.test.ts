@@ -22,6 +22,17 @@ describe('a session restarts after its compaction', () => {
     expect(w.ran).toEqual(['exit'])
   })
 
+  test('an automatic one with no turn counted yet, as a prompt is sent, waits for the turn that prompt starts to end', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.session.compact({ trigger: 'auto', messages })
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    await turn($, w, [])
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['exit'])
+  })
+
   test('a /compact between turns restarts it at once', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)
@@ -122,9 +133,9 @@ describe('the reopened session', () => {
     expect(w.logs).toContain('restarted after compaction to free memory.')
   })
 
-  test('a note from a restart that never reopened, ten minutes old, is dropped unsaid', async ($, on) => {
+  test('a note over two minutes old, from a restart whose exit failed, is dropped unsaid', async ($, on) => {
     const w = world(on, TERMINAL)
-    w.store.set(NOTE, { before: 1, draft: 'stale', at: w.clock.now() - 11 * 60_000 })
+    w.store.set(NOTE, { before: 1, draft: 'stale', at: w.clock.now() - 2 * 60_000 - 1 })
     await $.session.start(START)
     await w.clock.advance(SETTLE_MS)
     expect(w.draft.text).toBe('')

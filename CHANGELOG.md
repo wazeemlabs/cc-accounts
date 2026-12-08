@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.38.1 (2026-12-08)
+
+- An automatic compaction restarts the session only once its turn has ended. One that ran as a prompt was sent, before the plugin counted the turn, could restart the session at once and drop that prompt; only `/compact` between turns acts at once now.
+- A restart held back by background work checks the session's own state before it starts any process, since every turn's end asks again.
+- A restart note over two minutes old is dropped: a later open of the conversation, after a restart whose exit failed, no longer puts back an old draft or says it restarted.
+
 ## 0.38.0 (2026-12-08)
 
 - A session restarts in place after each compaction, to give back the memory Claude Code holds until its process exits: measured on this machine, sessions a day old held 380 to 670 MB, fresh or resumed ones 130 to 170 MB. A resumed conversation starts from its last compaction, so the reopened session works from exactly what the live one had. It waits for the turn to end and never restarts while background work, a watch or a scheduled prompt (`/loop`, CronCreate) would be lost; a draft in the prompt box is put back, and one line says what the restart freed. Sessions cca did not start and `-p` runs are left alone. `CCA_REFRESH=off` stops it.
