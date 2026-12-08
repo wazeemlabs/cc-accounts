@@ -198,6 +198,25 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     slow.agentsFailAfter -= 1
     return { value: agents }
   })
+  // The plugin's store across sessions, and the prompt box's draft.
+  const store = new Map<string, unknown>()
+  on('store.get', async (_$, e) => ({ value: store.get(e.key) }))
+  on('store.set', async (_$, e) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', async (_$, e) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  const draft = { text: '' }
+  on('prompt.read', async () => ({ value: { text: draft.text, cursor: draft.text.length } as never }))
+  on('prompt.fill', async (_$, e) => {
+    draft.text = e.mode === 'replace' ? e.text : draft.text + e.text
+    return { isFilled: true } as never
+  })
+  // The engine's compaction: the conversation as it ran over it.
+  on('session.compact', async (_$, e) => ({ messages: e.messages }))
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', async (_$, e) => ({ text: e.answer }))
   on('tool.call', async (_$, e) => {
@@ -205,6 +224,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     return deny === undefined ? { result: results.get(e.tool) as never, text: '' } : { deny }
   })
   let signals = 0
+  // The Claude Code process's physical footprint in bytes (refresh.ts).
+  const memory = { bytes: 0 }
   const done = (exitCode: number, stderr = '') =>
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async (_$, e) => {
@@ -228,6 +249,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       files.set(e.argv[3] ?? '', text)
       files.delete(e.argv[2] ?? '')
       return done(0)
+    }
+    // footprint.py: the session's memory, as a test set it; 0 reads as unreadable.
+    if (e.argv[0] === 'python3' && (e.argv[1] ?? '').endsWith('/footprint.py')) {
+      return memory.bytes > 0 ? { value: { exitCode: 0, stdout: `${memory.bytes}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } : done(1, 'proc_pid_rusage failed')
     }
     // mkdir -p <folder>: the files map has no folders to make.
     if (e.argv[0] === 'mkdir') return done(0)
@@ -316,7 +341,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   })
   return {
     files, ran, statuses, logs, clock, killed, agents, state, results, denied, limits, running, writes, released, slow, transcript, settings, model,
-    folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes,
+    folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
+    store, draft,
   }
 }
 

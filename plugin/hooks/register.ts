@@ -11,6 +11,7 @@ import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked 
 import { registerImages } from './images'
 import { registerPane } from './pane'
 import { prune } from './prune'
+import { afterRefresh, newRefresh, refreshIfDue, registerRefresh } from './refresh'
 import { restore, save } from './saved'
 import { carryOut, newState, readRecord, recordFile } from './switching'
 import { parkedText, type ProjectBudget } from './budgets'
@@ -93,7 +94,11 @@ export const register: Register = on => {
   // Whether the prune a main-loop turn's end started for this conversation
   // still runs: it can wait on the machine's lock, and turns ending meanwhile
   // would each leave another child waiting behind it.
-  const pruning = { running: false }
+  // `job` is that prune, which a restart after compaction waits for: the
+  // reopened session reads the transcript it rewrites.
+  const pruning: { job: Promise<void> | undefined } = { job: undefined }
+  const refresh = newRefresh()
+  registerRefresh(on, state, refresh)
   // What this process last recorded of the session's model and effort (keep.ts).
   let remembered: string | undefined
 
@@ -122,6 +127,8 @@ export const register: Register = on => {
         $.ui.status(`account ${ctx.current.name}`)
         await record($, ctx, await $.session.id(), ctx.current.name)
       }
+      // A process that reopened the conversation after a compaction's restart.
+      if (!reloaded) await afterRefresh($)
     }
     // A session that waited for room when the plugin reloaded waits again.
     watchForRoom($, state, waiting)
@@ -211,16 +218,23 @@ export const register: Register = on => {
       remembered = await remember($, ctx.root, remembered)
       // The transcript is pruned once the turn a compaction ran in has ended:
       // prune.py looks for one since its last look, and passes by without.
-      if (!pruning.running) {
+      if (pruning.job === undefined) {
         const session = await $.session.id()
-        pruning.running = true
         // As at the start: prune() reports its own failures and never rejects.
-        void prune($, ctx, { session }).then(() => { pruning.running = false })
+        pruning.job = prune($, ctx, { session }).then(() => { pruning.job = undefined })
       }
     }
     await save($, state)
     watchForRoom($, state, waiting)
     if (state.pending !== undefined) await $.clock.after(0, () => carryOut($, state))
+    // A compaction in this turn: the session restarts once its prune is done.
+    else if (refresh.due) {
+      const job = pruning.job
+      await $.clock.after(0, async () => {
+        await job
+        await refreshIfDue($, state, refresh)
+      })
+    }
     return result
   }).catch(async ($, e, next) => {
     $.ui.log(`could not finish this turn's checks (${describeError(next.error)}).`)

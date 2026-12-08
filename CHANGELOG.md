@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.38.0 (2026-12-08)
+
+- A session restarts in place after each compaction, to give back the memory Claude Code holds until its process exits: measured on this machine, sessions a day old held 380 to 670 MB, fresh or resumed ones 130 to 170 MB. A resumed conversation starts from its last compaction, so the reopened session works from exactly what the live one had. It waits for the turn to end and never restarts while background work, a watch or a scheduled prompt (`/loop`, CronCreate) would be lost; a draft in the prompt box is put back, and one line says what the restart freed. Sessions cca did not start and `-p` runs are left alone. `CCA_REFRESH=off` stops it.
+
 ## 0.37.0 (2026-12-08)
 
 - A video plays in a player pane of its own instead of its row. In a terminal that is not fullscreen, a row is printed into scrollback once Claude moves on, and a video pressed there could not be shown: each frame was refused, and before 0.36.1 every refusal was logged, twelve lines a second, until the session ended. The pane fits the video to its width, has a stop button, closes when the video ends, and closing it stops the video.
