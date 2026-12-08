@@ -33,8 +33,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install Claude Code
+        # shell: bash adds pipefail, so a failed download fails this step
+        # (2026-12-08: a TLS handshake failure here passed, and the next step
+        # found no claude). --retry rides out a refused connection.
+        shell: bash
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash
+          curl -fsSL --retry 3 --retry-all-errors https://claude.ai/install.sh | bash
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: claude --version
       - run: make test-python test-plugin
