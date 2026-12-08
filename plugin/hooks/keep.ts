@@ -6,8 +6,19 @@
 // came back on Opus 5.5). Before it ends the process, the plugin writes them
 // beside the switch file, one `<name> <value>` line each; cca and cca-stream
 // start the new process with them (cca-keep-args, kept_options).
+//
+// The file also names the hand-over (`own <own.py options as JSON>`): the
+// conversation is given to the account it reopens on (hooks/own.py) by
+// cca-keep-args, which cca runs after this process has exited and before it
+// starts the next. It cannot be done from here: a session writes a
+// `session-owner` row with its own account when it exits, and one such row
+// is enough for Claude Code to stop the resume at "This session belongs to
+// another account". A cca started before 0.33.0 does no hand-over itself,
+// but runs cca-keep-args from disk, so it gets this one.
 import type { EngineInterface } from 'claude-code'
+import { configFileOf } from './accounts'
 import { context, describeError, run, runOnTranscript, writeAtomic } from './context'
+import { transcriptArgs } from './prune'
 
 // The levels `claude --effort` takes (2.1.325).
 export const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
@@ -25,6 +36,22 @@ export function keptFile(switchFile: string): string {
 
 export function formatKept(kept: Kept): string {
   return `${kept.model === undefined ? '' : `model ${kept.model}\n`}${kept.effort === undefined ? '' : `effort ${kept.effort}\n`}`
+}
+
+export function formatOwn(own: string[] | undefined): string {
+  return own === undefined ? '' : `own ${JSON.stringify(own)}\n`
+}
+
+// own.py's options that give conversation `sessionId` to account `target`;
+// undefined, and said, when the account is not on record.
+async function ownArgs($: EngineInterface, target: string, sessionId: string): Promise<string[] | undefined> {
+  const ctx = await context($)
+  const account = ctx?.accounts.find(candidate => candidate.name === target)
+  if (ctx === undefined || account === undefined) {
+    $.ui.log(`cc-accounts: account ${target} is not on record, so this conversation is not given to it; Claude Code may ask to change login or copy it.`)
+    return undefined
+  }
+  return [...transcriptArgs(ctx), '--config', configFileOf(account, ctx.home), '--session', sessionId]
 }
 
 // The effort of the main-loop request in `rows`, the transcript's api-request
@@ -74,14 +101,15 @@ export async function keptNow($: EngineInterface): Promise<Kept> {
   return { model, effort: effortIn(stdout) }
 }
 
-// Writes what the move keeps beside `switchFile`, for cca or cca-stream to read
-// with the switch request. Never rejects: a move that cannot keep them still
-// moves, on Claude Code's own settings, and says so.
-export async function writeKept($: EngineInterface, switchFile: string): Promise<void> {
+// Writes what the move to `target` keeps beside `switchFile`, for cca or
+// cca-stream to read with the switch request. Never rejects: a move that
+// cannot keep them still moves, on Claude Code's own settings, and says so.
+export async function writeKept($: EngineInterface, switchFile: string, target: string, sessionId: string): Promise<void> {
   try {
-    await writeAtomic($, keptFile(switchFile), formatKept(await keptNow($)))
+    const kept = await keptNow($)
+    await writeAtomic($, keptFile(switchFile), formatKept(kept) + formatOwn(await ownArgs($, target, sessionId)))
   } catch (error) {
-    $.ui.log(`cc-accounts: could not keep this session's model and effort for the move (${describeError(error)}).`)
+    $.ui.log(`cc-accounts: could not keep this session's model and effort for the move, or give the conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
   }
 }
 

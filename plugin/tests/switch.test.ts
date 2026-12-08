@@ -302,33 +302,22 @@ describe('/account waits for the work a switch would stop', () => {
   })
 
   for (const [where, env] of [['a terminal', TERMINAL], ['cca-stream', SUPERVISED]] as const) {
-    test(`a move gives the conversation to the account it reopens on, in ${where}`, async ($, on) => {
+    test(`a move names the hand-over to the account it reopens on, for cca to do once the session has exited, in ${where}`, async ($, on) => {
       const w = world(on, env)
       await $.session.start(START)
       await turn($, w, [])
       await $.command.run(run('2'))
       await w.clock.advance(0)
-      expect(w.owned).toEqual([[
+      const own = (w.files.get(`${SWITCH}.keep`) ?? '').split('\n').find(line => line.startsWith('own '))
+      expect(JSON.parse(own?.slice('own '.length) ?? 'null')).toEqual([
         '--projects', `${HOME}/.claude-shared/projects`,
         '--lock', `${ROOT}/prune.lock`,
         '--config', `${HOME}/.claude-two/.claude.json`,
         '--session', SESSION,
-      ]])
+      ])
       expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n`)
     })
   }
-
-  test('a conversation that cannot be given away still moves, and says Claude Code may ask', async ($, on) => {
-    const w = world(on, TERMINAL)
-    w.owns.fails = true
-    await $.session.start(START)
-    await turn($, w, [])
-    await $.command.run(run('2'))
-    await w.clock.advance(0)
-    expect(w.logs).toContain('cc-accounts: could not give this conversation to 2 (own.py: boom); Claude Code may ask to change login or copy it.')
-    expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n`)
-    expect(w.ran).toEqual(['exit'])
-  })
 
   test("a subagent's turn ending does not carry out a switch", async ($, on) => {
     const w = world(on, STREAM)

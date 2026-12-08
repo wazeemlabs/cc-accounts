@@ -13,11 +13,16 @@ import { describeError, type Context } from './context'
 
 export type PruneTarget = { all: true } | { session: string }
 
+// The transcripts a rewrite works on, and the lock every rewrite holds:
+// the prune and own.py (a move's hand-over) take the same ones.
+export function transcriptArgs(ctx: Context): string[] {
+  return ['--projects', `${ctx.shared}/projects`, '--lock', `${ctx.root}/prune.lock`]
+}
+
 export function pruneArgv(pluginRoot: string, ctx: Context, target: PruneTarget): string[] {
   return [
     'python3', `${pluginRoot}/hooks/prune.py`,
-    '--projects', `${ctx.shared}/projects`,
-    '--lock', `${ctx.root}/prune.lock`,
+    ...transcriptArgs(ctx),
     '--state', `${ctx.root}/prune-state.json`,
     '--since', `${ctx.root}/prune-tails.json`,
     ...('all' in target ? ['--all'] : ['--session', target.session]),

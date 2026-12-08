@@ -4,11 +4,13 @@
 // after a move, and an effort set for the session alone was lost too.
 import { describe, expect, test } from 'claude-code/testing'
 import { effortIn } from '../hooks/keep'
-import { ROOT, SELF, SESSION, SHELL, START, SUPERVISED, SWITCH, TERMINAL, limits, run, turn, world } from './world'
+import { HOME, ROOT, SELF, SESSION, SHELL, START, SUPERVISED, SWITCH, TERMINAL, limits, run, turn, world } from './world'
 
 const KEPT = `${SWITCH}.keep`
 const SIGINT = ['kill', '-INT', SELF]
 const REMEMBERED = `${ROOT}/models/${SESSION}`
+// The hand-over to account 2 every move to it names after what it keeps.
+const OWN = `own ${JSON.stringify(['--projects', `${HOME}/.claude-shared/projects`, '--lock', `${ROOT}/prune.lock`, '--config', `${HOME}/.claude-two/.claude.json`, '--session', SESSION])}\n`
 
 function request(effort: unknown, querySource = 'sdk'): string {
   return JSON.stringify({ type: 'api-request', querySource, params: { model: 'claude-fable-5-2', output_config: { effort } } })
@@ -23,7 +25,7 @@ describe('what a move keeps', () => {
     limits(w, 91)
     await turn($, w, [])
     await w.clock.advance(0)
-    expect(w.files.get(KEPT)).toBe('model claude-fable-5-2[1m]\neffort xhigh\n')
+    expect(w.files.get(KEPT)).toBe('model claude-fable-5-2[1m]\neffort xhigh\n' + OWN)
     expect(w.killed).toEqual([SIGINT])
   })
 
@@ -33,7 +35,7 @@ describe('what a move keeps', () => {
     await $.session.start(START)
     await $.command.run(run('2'))
     await w.clock.advance(0)
-    expect(w.files.get(KEPT)).toBe('model claude-opus-5-5\neffort low\n')
+    expect(w.files.get(KEPT)).toBe('model claude-opus-5-5\neffort low\n' + OWN)
     expect(w.ran).toContain('exit')
   })
 
@@ -44,7 +46,7 @@ describe('what a move keeps', () => {
     await $.session.start(START)
     await $.command.run(run('2'))
     await w.clock.advance(0)
-    expect(w.files.get(KEPT)).toBe('')
+    expect(w.files.get(KEPT)).toBe(OWN)
     expect(w.logs.some(line => line.includes("could not read this session's model"))).toBe(true)
     expect(w.logs.some(line => line.includes("could not read this session's effort"))).toBe(true)
     expect(w.killed).toEqual([SIGINT])
@@ -56,7 +58,7 @@ describe('what a move keeps', () => {
     await $.session.start(START)
     await $.command.run(run('2'))
     await w.clock.advance(0)
-    expect(w.files.get(KEPT)).toBe('')
+    expect(w.files.get(KEPT)).toBe(OWN)
   })
 
   test('a switch that cannot end the process is withdrawn with what it kept', async ($, on) => {
@@ -77,7 +79,7 @@ describe('what a move keeps', () => {
     w.transcript.tail = `${request('medium')}\n`
     await turn($, w, [])
     await w.clock.advance(0)
-    expect(w.files.get(KEPT)).toBe('model claude-sonnet-5-5\neffort medium\n')
+    expect(w.files.get(KEPT)).toBe('model claude-sonnet-5-5\neffort medium\n' + OWN)
   })
 })
 

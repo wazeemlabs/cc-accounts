@@ -6,8 +6,7 @@ import type { EngineInterface } from 'claude-code'
 import { elsewhere, isLostWatch, linkIn, readNotes } from './artifacts'
 import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
-import { context, describeError, record, run, type Context } from './context'
-import { configFileOf } from './accounts'
+import { describeError, record, run, type Context } from './context'
 import { keptFile, writeKept } from './keep'
 import { save } from './saved'
 import { ownContext, ownReading } from './survey'
@@ -211,30 +210,6 @@ async function withdraw($: EngineInterface, exit: Exit): Promise<void> {
   if (told.exitCode !== 0) throw new Error(`could not tell cca-stream ${exit.supervisor}: ${told.stderr.trim()}`)
 }
 
-// Gives the conversation to `target` (hooks/own.py) before the process that
-// reopens it starts: Claude Code stops a conversation resumed on another
-// login than the one it started on. cca does this too before every resume,
-// but a cca already running holds the code it started with, and one from
-// before 0.33.0 never does it. A failure is reported and the move goes on;
-// Claude Code then asks whether to change login or copy the conversation.
-async function giveTo($: EngineInterface, target: string, sessionId: string): Promise<void> {
-  try {
-    const ctx = await context($)
-    const account = ctx?.accounts.find(candidate => candidate.name === target)
-    if (ctx === undefined || account === undefined) return
-    const { exitCode, stderr } = await run($, [
-      'python3', `${$.plugin.root}/hooks/own.py`,
-      '--projects', `${ctx.shared}/projects`,
-      '--lock', `${ctx.root}/prune.lock`,
-      '--config', configFileOf(account, ctx.home),
-      '--session', sessionId,
-    ])
-    if (exitCode !== 0) throw new Error(stderr.trim() || `exit ${exitCode}`)
-  } catch (error) {
-    $.ui.log(`cc-accounts: could not give this conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
-  }
-}
-
 // Ends this process for `pending`; `move` is what the reopened conversation
 // is told. A turn a message started after the switch was decided (one the
 // panel queued as the last turn ended) is cut short by the first SIGINT, so
@@ -246,9 +221,8 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
     if (exit.switchFile === undefined) return
     await $.fs.write(exit.switchFile, switchRequest(target, exit.sessionId, followUp))
   }
-  await giveTo($, target, exit.sessionId)
   // Before the request: whoever reads the request reads this with it.
-  if (exit.switchFile !== undefined) await writeKept($, exit.switchFile)
+  if (exit.switchFile !== undefined) await writeKept($, exit.switchFile, target, exit.sessionId)
   await ask(followUpText(move))
   if (exit.kind === 'terminal') {
     try {

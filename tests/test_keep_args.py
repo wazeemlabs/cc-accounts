@@ -113,5 +113,79 @@ class Kept(unittest.TestCase):
         self.file.write_text('model opus --dangerously-skip-permissions\nspeed fast\n\neffort high\nmodel\n')
         self.assertEqual(keep_args.read_kept(str(self.file)), {'effort': 'high'})
 
+class HandOver(unittest.TestCase):
+    """A move's hand-over: cca runs `cca-keep-args --kept` after the session
+    has exited, and it gives the conversation to the account it reopens on."""
+    SESSION = '0f4a6c1e-1111-4222-8333-944455556666'
+
+    def setUp(self):
+        import json, os, stat, tempfile
+        self.dir = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.dir.name)
+        (root / 'projects' / '-p').mkdir(parents=True)
+        self.transcript = root / 'projects' / '-p' / f'{self.SESSION}.jsonl'
+        self.owner = {'type': 'session-owner', 'accountUuid': 'old', 'organizationUuid': 'org', 'sessionId': self.SESSION}
+        self.transcript.write_text(json.dumps(self.owner) + '\n')
+        config = root / 'two.json'
+        config.write_text(json.dumps({'oauthAccount': {'accountUuid': 'new', 'organizationUuid': 'org'}}))
+        self.own = ['--projects', str(root / 'projects'), '--lock', str(root / 'prune.lock'),
+                    '--config', str(config), '--session', self.SESSION]
+        # A claude whose --help is the saved one.
+        self.claude = root / 'claude'
+        self.claude.write_text(f'#!/bin/sh\ncat {HERE / "fixtures" / "claude-help.txt"}\n')
+        os.chmod(self.claude, stat.S_IRWXU)
+        self.kept = root / 'switch.keep'
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def run_keep_args(self):
+        import subprocess, sys
+        return subprocess.run([sys.executable, '-I', str(HERE.parent / 'libexec' / 'cca-keep-args'), '--kept', str(self.kept),
+                               str(self.claude), '--model', 'opus', '--resume', 'x'], capture_output=True, text=True, check=True)
+
+    def owners(self):
+        import json
+        return [json.loads(line)['accountUuid'] for line in self.transcript.read_text().splitlines()]
+
+    def test_the_conversation_is_given_away_and_the_args_still_come_out(self):
+        import json
+        self.kept.write_text(f'effort high\nown {json.dumps(self.own)}\n')
+        done = self.run_keep_args()
+        self.assertEqual(self.owners(), ['new'])
+        self.assertEqual(done.stdout.split('\0')[:-1], ['--model', 'opus', '--effort', 'high'])
+        self.assertEqual(done.stderr, 'cca: not carried over: --resume x\n')
+
+    def test_an_own_line_that_is_not_owns_options_gives_nothing_away(self):
+        import json
+        for bad in (self.own[:-2], [*self.own[:-2], '--session', '--all'], ['--state', 'x', *self.own[2:]], 'nope'):
+            with self.subTest(bad=bad):
+                self.kept.write_text(f'own {json.dumps(bad)}\n')
+                done = self.run_keep_args()
+                self.assertEqual(self.owners(), ['old'])
+                self.assertIn('not giving the conversation away', done.stderr)
+                self.assertEqual(done.stdout.split('\0')[:-1], ['--model', 'opus'])
+
+    def test_a_hand_over_that_fails_is_reported_and_the_move_goes_on(self):
+        import json
+        self.transcript.chmod(0o400)
+        self.transcript.parent.chmod(0o500)
+        try:
+            self.kept.write_text(f'own {json.dumps(self.own)}\n')
+            done = self.run_keep_args()
+        finally:
+            self.transcript.parent.chmod(0o700)
+        self.assertIn(f'could not give conversation {self.SESSION} to its new account', done.stderr)
+        self.assertEqual(done.stdout.split('\0')[:-1], ['--model', 'opus'])
+
+    def test_model_and_effort_reading_passes_the_own_line_over_quietly(self):
+        import io, json, contextlib
+        self.kept.write_text(f'model opus\nown {json.dumps(self.own)}\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(keep_args.read_kept(str(self.kept)), {'model': 'opus'})
+        self.assertEqual(err.getvalue(), '')
+
+
 if __name__ == '__main__':
     unittest.main()

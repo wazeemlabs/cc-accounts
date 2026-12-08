@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.33.3 (2026-12-08)
+
+- A move from a terminal that an older cca started now really reopens on the new account. 0.33.2 gave the conversation away from the plugin before the session exited, but a session writes an owner row with its own account as it exits, and that one row brought Claude Code's change-login-or-copy prompt back. The plugin now names the hand-over in the file it leaves beside the switch request, and `cca-keep-args`, which every cca runs from disk after the session has exited, does it. A move that is withdrawn gives nothing away, and a move no longer waits on the transcript lock.
+
 ## 0.33.2 (2026-12-08)
 
 - A move asked from a terminal session that an older cca started also goes on on the new account. A running `cca` keeps the code it started with, so one started before 0.33.0 still resumed the conversation unchanged and Claude Code asked to change login or copy it. The plugin, which every session reloads, now gives the conversation to the target account itself just before the session exits for a move.
