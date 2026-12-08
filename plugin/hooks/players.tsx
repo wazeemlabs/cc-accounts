@@ -3,11 +3,14 @@
 // ffmpeg writes its frames, at FPS, to one raw file it renames over the last
 // (so a frame is never read half written), and the row's Image is swapped
 // to each new frame (`$.ui.blit`) while ffmpeg plays the sound. Ghostty and
-// kitty draw it; elsewhere the row is its text. A sound plays with afplay.
+// kitty draw it; elsewhere the row is its text. A sound plays with afplay,
+// or with ffmpeg for a format afplay cannot read (Ogg, Opus).
 import type { EngineInterface, ImageBlitArgs, RenderElement } from 'claude-code'
-import { boxFor, cache, cacheName, clock, once } from './media-files'
+import { boxFor, cache, cacheName, clock, isMissing, once } from './media-files'
 
 const FPS = 12
+// What afplay (Core Audio) reads; any other sound goes through ffmpeg.
+const AFPLAY = /\.(mp3|wav|m4a|aac|flac|aiff?|caf)$/i
 // The decoded frame's longest side: 80 columns of a Retina terminal show
 // about 640 pixels, and a frame stays under a megabyte.
 export const FRAME_SIDE = 640
@@ -40,26 +43,40 @@ async function probeVideo($: EngineInterface, path: string, mtime: number): Prom
   }
   const picture = info.streams?.find(s => s.codec_type === 'video')
   if (!(picture?.width && picture.height)) throw new Error('it has no picture')
+  const frame = frameSize(picture.width, picture.height)
   const poster = cacheName(await cache($), path, mtime, '-poster.png')
   const made = await $.process.run([
-    'ffmpeg', '-v', 'error', '-y', '-threads', '2', '-i', path, '-frames:v', '1', '-vf', `scale=${FRAME_SIDE}:-2:force_original_aspect_ratio=decrease`, poster,
+    'ffmpeg', '-v', 'error', '-y', '-threads', '2', '-i', path, '-frames:v', '1', '-vf', `scale=${frame.width}:${frame.height}`, poster,
   ])
   if (made.exitCode !== 0) throw new Error(`ffmpeg could not take its first frame: ${made.stderr.trim()}`)
   return {
     poster,
     width: picture.width,
     height: picture.height,
-    seconds: Number(info.format?.duration ?? 0),
+    seconds: Number(info.format?.duration ?? Number.NaN),
     hasSound: info.streams?.some(s => s.codec_type === 'audio') ?? false,
-    frame: frameSize(picture.width, picture.height),
+    frame,
   }
 }
 
 async function probeSound($: EngineInterface, path: string): Promise<number> {
+  if (!AFPLAY.test(path)) {
+    const probed = await $.process.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'json', path])
+    if (probed.exitCode !== 0) throw new Error(`ffprobe could not read it: ${probed.stderr.trim()}`)
+    return Number((JSON.parse(probed.stdout) as { format?: { duration?: string } }).format?.duration ?? Number.NaN)
+  }
   const found = await $.process.run(['afinfo', path])
   if (found.exitCode !== 0) throw new Error(`afinfo could not read it: ${found.stderr.trim()}`)
   // afinfo prints a machine line: "estimated duration: 12.345 sec".
-  return Number(/estimated duration: ([\d.]+)/.exec(found.stdout)?.[1] ?? 0)
+  return Number(/estimated duration: ([\d.]+)/.exec(found.stdout)?.[1] ?? Number.NaN)
+}
+
+// How a sound plays: afplay where it reads the format, else ffmpeg's
+// AudioToolbox output.
+export function soundPlayer(path: string): string[] {
+  return AFPLAY.test(path)
+    ? ['afplay', path]
+    : ['ffmpeg', '-v', 'error', '-nostdin', '-i', path, '-vn', '-f', 'audiotoolbox', '-']
 }
 
 function stopPlaying(): void {
@@ -108,7 +125,7 @@ function playVideo($: EngineInterface, id: string, path: string, video: Video, r
     const frame = cacheName(await cache($), path, Date.now(), '-playing.rgb')
     const argv = [
       // Two decode threads: the same CPU as ffmpeg's default, half its memory.
-      'ffmpeg', '-v', 'error', '-y', '-threads', '2', '-re', '-i', path,
+      'ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', '2', '-re', '-i', path,
       '-map', '0:v:0', '-vf', `fps=${FPS},scale=${width}:${height}:flags=fast_bilinear`, '-pix_fmt', 'rgb24', '-c:v', 'rawvideo',
       '-f', 'image2', '-update', '1', '-atomic_writing', '1', frame,
       ...(video.hasSound ? ['-map', '0:a:0', '-f', 'audiotoolbox', '-'] : []),
@@ -119,7 +136,11 @@ function playVideo($: EngineInterface, id: string, path: string, video: Video, r
       $.ui.blit({ requestId, key, source, columns, rows })
     const ticks = $.clock.every(Math.round(1000 / FPS), () => {
       void (async () => {
-        if (!seen) seen = (await $.fs.stat(frame)).kind === 'file'
+        // Until ffmpeg writes its first frame there is no file: not an error.
+        if (!seen) seen = await $.fs.stat(frame).then(stat => stat.kind === 'file', error => {
+          if (isMissing(error)) return false
+          throw error
+        })
         // A tick that was under way when playing stopped must not cover the
         // first frame put back.
         if (!seen || mine.isStopped) return
@@ -162,7 +183,7 @@ export async function playerRow(
     const seconds = await once($, sounds, path, () => probeSound($, path))
     if (seconds === undefined) return null
     return (
-      <Button key={`play-${path}`} onPress={toggle(() => { run($, id, path, ['afplay', path], async () => {}) })}>
+      <Button key={`play-${path}`} onPress={toggle(() => { run($, id, path, soundPlayer(path), async () => {}) })}>
         {label(seconds)}
       </Button>
     )

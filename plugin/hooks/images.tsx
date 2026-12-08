@@ -45,22 +45,25 @@ async function draw(
   calls: readonly Call[],
   requestId: string | undefined,
 ): Promise<RenderElement> {
-  const paths = calls.flatMap(mediaPaths)
-  if (paths.length === 0) return row
+  const written = calls.flatMap(mediaPaths)
+  if (written.length === 0) return row
   const { Box, Text } = $.ui.resolve(e)
   const cwd = await $.session.cwd()
-  const items: (RenderElement | null)[] = []
-  for (const path of paths) {
-    const absolute = path.startsWith('/') ? path : `${cwd}/${path}`
-    const kind = kindOf(absolute)
+  // Once each: a file sent twice in one call would give two elements one key.
+  const paths = [...new Set(written.map(path => (path.startsWith('/') ? path : `${cwd}/${path}`)))]
+  // Prepared side by side: a first draw of several files waits for the
+  // slowest, not their sum.
+  const items = await Promise.all(paths.map(async (path): Promise<RenderElement | null> => {
+    const kind = kindOf(path)
     try {
-      if (kind === 'image') items.push(await pictureRow($, e, absolute))
+      if (kind === 'image') return await pictureRow($, e, path)
       // A player swaps frames into its own row, so it needs the row's id.
-      else if (kind !== undefined && requestId !== undefined) items.push(await playerRow($, e, absolute, kind, requestId))
+      if (kind !== undefined && requestId !== undefined) return await playerRow($, e, path, kind, requestId)
+      return null
     } catch (error) {
-      items.push(<Text dimColor>cc-accounts: {absolute} not drawn ({String(error)})</Text>)
+      return <Text dimColor>cc-accounts: {path} not drawn ({String(error)})</Text>
     }
-  }
+  }))
   return (
     <Box flexDirection="column">
       {row}

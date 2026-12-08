@@ -2,6 +2,19 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.36.2 (2026-12-08)
+
+- A video's first frame keeps its shape within 640 pixels a side; a portrait video's came out 640 wide and over 1100 tall.
+- Two files whose paths differ only in `/` against `_` (`/a/b.jpg`, `/a_b.jpg`) no longer share one copy, so one no longer shows the other's picture: a copy's name now starts with a hash of the whole path.
+- A playing video no longer logs a failed frame while ffmpeg has not yet written its first one.
+- A sent file that has since been removed draws only its tool row, not an error line.
+- A file sent by a relative path is found by the path the send resolved, even after the session moved to another folder.
+- A file sent twice in one message is drawn once.
+- A length the file does not give reads `?`, not `NaN:NaN`.
+- Ogg and Opus sounds, which afplay cannot read, play through ffmpeg.
+- The pictures of one row are prepared side by side, so a first draw waits for the slowest file, not all of them in turn.
+- The plugin type-checks clean: `saved.ts` restored a queued switch without its `from` and `stop` fields, and four tests built engine values short of their type.
+
 ## 0.36.1 (2026-12-08)
 
 - A video's frame timer stops when the video ends or is stopped. It ran on, about twelve times a second, until the session closed.

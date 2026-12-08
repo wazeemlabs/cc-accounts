@@ -1,8 +1,8 @@
 // Pictures under tool rows: which calls hold one, and the box that keeps a
 // picture's shape, since the terminal stretches it to fill the box.
 import { describe, expect, test } from 'claude-code/testing'
-import { MAX_COLUMNS, MAX_ROWS, boxFor, clock, kindOf, mediaPaths } from '../hooks/media-files'
-import { FRAME_SIDE, frameSize } from '../hooks/players'
+import { MAX_COLUMNS, MAX_ROWS, boxFor, cacheName, clock, isMissing, kindOf, mediaPaths, pathHash } from '../hooks/media-files'
+import { FRAME_SIDE, frameSize, soundPlayer } from '../hooks/players'
 
 const done = { isRunning: false, isErrored: false }
 
@@ -11,6 +11,14 @@ describe('which calls hold media', () => {
     const call = { ...done, tool: 'SendUserFile', input: { files: ['a.PNG', 'report.pdf', '/x/b.jpeg', 'c.mov', 'd.MP3', 'e.wav'] } }
     expect(mediaPaths(call)).toEqual(['a.PNG', '/x/b.jpeg', 'c.mov', 'd.MP3', 'e.wav'])
     expect(['a.PNG', 'c.mov', 'd.MP3', 'report.pdf'].map(kindOf)).toEqual(['image', 'video', 'audio', undefined])
+  })
+
+  test('a SendUserFile is read by the paths its result resolved, when it has them', () => {
+    const call = {
+      ...done, tool: 'SendUserFile', input: { files: ['shot.png', 'notes.md'] },
+      output: { attachments: [{ path: '/work/shot.png' }, { path: '/work/notes.md' }, null, { path: 3 }] },
+    }
+    expect(mediaPaths(call)).toEqual(['/work/shot.png'])
   })
 
   test('a Read gives its file only when it is a picture', () => {
@@ -57,5 +65,33 @@ describe('playing', () => {
 
   test('a length reads as minutes and seconds', () => {
     expect([0, 9.6, 83, 3600].map(clock)).toEqual(['0:00', '0:10', '1:23', '60:00'])
+    // ffprobe's "N/A" and a missing length read as unknown, not "NaN:NaN".
+    expect([Number('N/A'), Number.NaN, Infinity].map(clock)).toEqual(['?', '?', '?'])
+  })
+
+  test('afplay plays what Core Audio reads, ffmpeg the rest', () => {
+    expect(soundPlayer('/a/take.WAV')).toEqual(['afplay', '/a/take.WAV'])
+    expect(soundPlayer('/a/voice.ogg')[0]).toBe('ffmpeg')
+    expect(soundPlayer('/a/voice.opus')).toContain('audiotoolbox')
+  })
+})
+
+describe('the copies in the temporary folder', () => {
+  test('two paths that read alike once sanitised still get their own copy', () => {
+    expect(cacheName('/t', '/a/b.jpg', 1, '.png')).not.toBe(cacheName('/t', '/a_b.jpg', 1, '.png'))
+    expect(cacheName('/t', '/x/y/still.heic', 42, '.png')).toBe(`/t/${pathHash('/x/y/still.heic')}-still.heic-42.png`)
+  })
+
+  test('the hash is 8 hex digits and the same for the same path', () => {
+    expect(pathHash('/a')).toMatch(/^[0-9a-f]{8}$/)
+    expect(pathHash('/a')).toBe(pathHash('/a'))
+    // FNV-1a's published value for the empty input.
+    expect(pathHash('')).toBe('811c9dc5')
+  })
+
+  test('only a stat that found nothing counts as missing', () => {
+    expect(isMissing(new Error('stat /x failed: ENOENT'))).toBe(true)
+    expect(isMissing(new Error('stat /x failed: EACCES'))).toBe(false)
+    expect(isMissing('ENOENT')).toBe(false)
   })
 })
