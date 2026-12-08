@@ -2,6 +2,14 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.34.0 (2026-12-08)
+
+- Everything of yours that Claude Code reads from its config folder is shared by every account, as it is with one account: user rules (`rules`), output styles, themes, saved workflows, `loop.md` and your own skills join `settings.json`, `CLAUDE.md`, `agents`, `commands` and `keybindings.json`. A user rule, style or skill made on one account was missing on the others, and a session lost it when it moved.
+- cca checks the links at every start, not only at `cca add`, so a name added to the list later reaches every account. A shared folder nobody has yet is made in `~/.claude` first: `agents`, `commands` and the rest were never linked when `~/.claude` lacked them at `cca add`, so the first agent or command made on another account stayed there. An item only one account holds, such as a `keybindings.json` that `/keybindings` wrote there, becomes the shared copy. One that two accounts hold is left as it is and reported, to merge by hand.
+- Each skill folder of `~/.claude/skills` is linked into every account's skills folder; each account keeps its own claude.ai skills in `synced/`.
+- A conversation's task list and its agent team (`tasks`, `teams`) are shared like its todos, so a move or a teammate on another account finds them.
+- `share.conf` now adds to the defaults, and `-<name>` stops sharing one. A share.conf that lists the old defaults keeps working.
+
 ## 0.33.4 (2026-12-08)
 
 - A session that uses an output style keeps its effort across a move and a reopen. Its main-loop requests are recorded as `repl_main_thread:outputStyle:<style>`, which the effort reader passed over, so `/effort` was lost each time.

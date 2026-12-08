@@ -142,7 +142,8 @@ Claude Code keeps one login per config folder, and each folder keeps its own con
 
 - your conversations, so any account can continue any of them;
 - the list of running sessions;
-- `settings.json`, `CLAUDE.md`, `agents`, `commands` and `keybindings.json` (change the list in `~/.claude-shared/accounts/share.conf`);
+- everything of yours Claude Code reads from its config folder: `settings.json`, `CLAUDE.md`, `agents`, `commands`, `keybindings.json`, `rules`, `output-styles`, `themes`, `workflows`, `loop.md` and the skills in `~/.claude/skills` (add a name, or stop sharing one with `-<name>`, in `~/.claude-shared/accounts/share.conf`). Make or change them anywhere: every account links to the copy in `~/.claude`; remove a skill there, not through an account's link;
+- each conversation's task list and agent team;
 - folder trust, so a folder you trusted on one account does not ask again on another (set `CCA_TRUST_SYNC=off` to stop this).
 - your MCP servers. The user ones live in one file, `~/.claude-shared/mcp.json`, which every session cca starts loads; edit it to add, change or remove a server. One you add with `claude mcp add --scope user` on any account is moved into it at the next start. A project's local servers and your answers about its `.mcp.json` servers are synced: a change on one account reaches the others when they next start. `CCA_MCP_SYNC=off` stops cca moving and syncing them; the file is still loaded.
 - the preferences VS Code's Claude in Chrome and memory dialogs save, which Claude Code keeps per account: a change in either dialog is applied to every account.

@@ -8,6 +8,7 @@ test-shell:
 	bash tests/init.test.sh
 	bash tests/token.test.sh
 	bash tests/subcommand.test.sh
+	bash tests/share.test.sh
 
 test-python:
 	python3 -m unittest discover -s tests

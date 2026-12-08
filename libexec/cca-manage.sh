@@ -8,13 +8,13 @@
 # bin/cca sets these before it sources this file.
 : "${ROOT:?}" "${TABLE:?}" "${SHARED:?}" "${HOME_DIR:?}"
 
-# What every other account links from ~/.claude: share.conf, one name a line.
+# What every other account links from ~/.claude: DEFAULT_SHARE, with the names
+# share.conf lists (one a line) and without those it lists as -name.
 share_list() {
-  if [[ -f "$ROOT/share.conf" ]]; then
-    grep -v '^[[:space:]]*\(#\|$\)' "$ROOT/share.conf" || true
-  else
-    printf '%s\n' "${DEFAULT_SHARE[@]}"
-  fi
+  { printf '%s\n' "${DEFAULT_SHARE[@]}"; [[ ! -f "$ROOT/share.conf" ]] || cat "$ROOT/share.conf"; } | awk '
+    { sub(/[[:space:]]+$/, ""); sub(/^[[:space:]]+/, "") } /^(#|$)/ { next }
+    { names[++n] = $0 } /^-/ { drop[substr($0, 2)] = 1 }
+    END { for (i = 1; i <= n; i++) { x = names[i]; if (x !~ /^-/ && !(x in drop) && !(x in seen)) { seen[x] = 1; print x } } }'
 }
 
 # Links one item of an account to its shared copy, keeping what was there.
@@ -40,6 +40,76 @@ link_shared() {
     [[ -e "$HOME_DIR/$item" ]] && link_item "$dir/$item" "$HOME_DIR/$item"
   done < <(share_list)
   return 0
+}
+
+# Links one item of an account to its shared copy before a session starts. An
+# item only the account holds, made there by a session (a /keybindings file, a
+# new agent), becomes the shared copy; a folder of SHARE_DIRS nobody has yet is
+# made shared, so the first write lands there. One both hold is left as it is
+# and reported, for the person to merge: a launch never moves work aside.
+share_one() {
+  local path="$1" target="$2" is_dir="$3"
+  [[ -L "$path" && "$(readlink "$path")" == "$target" ]] && return 0
+  if [[ -L "$path" ]]; then
+    echo "cca: $path links to $(readlink "$path"), not $target; left as it is" >&2
+    return 0
+  fi
+  if [[ -e "$path" ]]; then
+    if [[ -e "$target" || -L "$target" ]]; then
+      if [[ -d "$path" && -z "$(ls -A "$path")" ]] && rmdir "$path" 2>/dev/null; then
+        ln -s "$target" "$path" 2>/dev/null || [[ -L "$path" ]] || echo "cca: could not link $path to $target" >&2
+      else
+        echo "cca: both $path and $target exist; merge $path into $target and remove it, so every account shares one" >&2
+      fi
+      return 0
+    fi
+    # A session starting at the same moment may have shared it first.
+    { mkdir -p "$(dirname "$target")" && mv "$path" "$target" && ln -s "$target" "$path"; } 2>/dev/null \
+      || [[ -L "$path" && "$(readlink "$path")" == "$target" ]] || echo "cca: could not share $path as $target" >&2
+    return 0
+  fi
+  if [[ ! -e "$target" ]]; then
+    [[ "$is_dir" == dir ]] || return 0
+    mkdir -p "$target" || { echo "cca: could not make $target" >&2; return 0; }
+  fi
+  ln -s "$target" "$path" 2>/dev/null || [[ -L "$path" ]] || echo "cca: could not link $path to $target" >&2
+  return 0
+}
+
+# Each skill folder of ~/.claude/skills is linked into the account's own
+# skills folder, which keeps the claude.ai skills of its login in synced/.
+# A link whose skill was removed from ~/.claude goes.
+share_skills() {
+  local own="$1/skills" home="$HOME_DIR/skills" entry name
+  mkdir -p "$own" "$home" || { echo "cca: could not make $own or $home" >&2; return 0; }
+  for entry in "$own"/*; do
+    if [[ -L "$entry" && ! -e "$entry" && "$(readlink "$entry")" == "$home/${entry##*/}" ]]; then
+      rm -f "$entry"
+    fi
+  done
+  for entry in "$own"/* "$home"/*; do
+    name="${entry##*/}"
+    [[ "$name" == synced || "$name" == '*' ]] && continue
+    [[ -e "$entry" || -L "$entry" ]] || continue
+    share_one "$own/$name" "$home/$name" none
+  done
+  return 0
+}
+
+# Before each session: the account's links to what every account shares, kept
+# up with the share list and with what sessions made since. Cheap: a stat per
+# item when nothing changed.
+share_account() {
+  local dir="$1" item
+  [[ -n "$dir" && -d "$dir" ]] || return 0
+  for item in "${SHARED_STATE[@]}"; do
+    share_one "$dir/$item" "$SHARED/$item" dir
+  done
+  [[ "$dir" == "$HOME_DIR" ]] && return 0
+  while IFS= read -r item; do
+    share_one "$dir/$item" "$HOME_DIR/$item" "$([[ "$SHARE_DIRS" == *" $item "* ]] && echo dir || echo file)"
+  done < <(share_list)
+  share_skills "$dir"
 }
 
 # Moves ~/.claude's own conversations and sessions into the shared dir and
@@ -109,8 +179,8 @@ init() {
   if [[ ! -f "$ROOT/share.conf" ]]; then
     {
       echo "# Linked from ~/.claude into every other account, one name a line."
-      echo "# Run cca add <name> again for an account after changing this."
-      printf '%s\n' "${DEFAULT_SHARE[@]}"
+      echo "# These come on top of what cca shares anyway ($(printf '%s ' "${DEFAULT_SHARE[@]}")),"
+      echo "# and -<name> stops sharing one of those. Each account follows at its next start."
     } > "$ROOT/share.conf"
   fi
   "$LIBEXEC/cca-setup" install \

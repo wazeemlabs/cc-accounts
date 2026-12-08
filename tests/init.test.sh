@@ -39,8 +39,8 @@ check "init links every shared state dir" \
   "$(readlink "$HOME/.claude/todos") $(readlink "$HOME/.claude/file-history") $(readlink "$HOME/.claude/sessions")"
 check "init registers ~/.claude under the name and makes it the default" \
   "main	$HOME/.claude main" "$(cat "$CCA_ROOT/accounts.tsv") $(cat "$CCA_ROOT/default")"
-check "init writes the default share list" "settings.json CLAUDE.md agents commands keybindings.json" \
-  "$(grep -v '^#' "$CCA_ROOT/share.conf" | paste -sd' ' -)"
+check "init writes a share.conf that adds nothing to the defaults and names them" "0 1" \
+  "$(grep -vc '^#' "$CCA_ROOT/share.conf") $(grep -c 'settings.json CLAUDE.md agents' "$CCA_ROOT/share.conf")"
 check "init adds the shell block after the rc file's own lines" \
   "export EDITOR=vim|# >>> cc-accounts >>>|export PATH=\"$REPO/bin:\$PATH\"|claude() { cca run \"\$@\"; }" \
   "$(grep -v '^# Run\|^# it last' "$HOME/.zshrc" | grep -v '^$' | grep -v '<<<' | paste -sd'|' -)"
@@ -63,9 +63,11 @@ check "and adds no second account row" "1" "$(wc -l < "$CCA_ROOT/accounts.tsv" |
 check "add links the shared conversations and sessions into the new account" \
   "$HOME/.claude-shared/projects $HOME/.claude-shared/sessions" \
   "$(readlink "$HOME/.claude-work/projects") $(readlink "$HOME/.claude-work/sessions")"
-check "add links the share list's items that ~/.claude has, and only those" \
+check "add links the share list's files that ~/.claude has, and only those" \
   "$HOME/.claude/settings.json $HOME/.claude/CLAUDE.md no" \
-  "$(readlink "$HOME/.claude-work/settings.json") $(readlink "$HOME/.claude-work/CLAUDE.md") $([[ -e "$HOME/.claude-work/agents" ]] && echo yes || echo no)"
+  "$(readlink "$HOME/.claude-work/settings.json") $(readlink "$HOME/.claude-work/CLAUDE.md") $([[ -e "$HOME/.claude-work/keybindings.json" ]] && echo yes || echo no)"
+check "and its folders, made in ~/.claude for them" "$HOME/.claude/agents yes" \
+  "$(readlink "$HOME/.claude-work/agents") $([[ -d "$HOME/.claude/agents" ]] && echo yes)"
 
 out="$("$CCA" uninstall 2>&1)"
 check "uninstall removes the shell block and keeps the rest of the rc file" "export EDITOR=vim" "$(cat "$HOME/.zshrc")"

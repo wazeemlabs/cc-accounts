@@ -44,8 +44,9 @@ TABLE="$ROOT/accounts.tsv"
 # and the account reads as signed out.
 HOME_DIR="$HOME/.claude"
 # Kept in the shared dir and linked into every account: what makes one
-# account's conversations and sessions visible to the others.
-SHARED_STATE=(projects todos file-history sessions)
+# account's conversations and sessions visible to the others. tasks and teams
+# hold a conversation's task list and its agent team, which a move must keep.
+SHARED_STATE=(projects todos file-history sessions tasks teams)
 # The user MCP servers, in one file every session cca starts loads with
 # --mcp-config; cca-sync moves a server added to an account's config here.
 MCP_FILE="$SHARED/mcp.json"
@@ -53,8 +54,11 @@ MCP_FILE="$SHARED/mcp.json"
 # servers MCP_FILE names by URL (one shared process each instead of a copy in
 # every session) and returns once they answer, or reports why not.
 MCP_START="$SHARED/mcp-start"
-# Linked from ~/.claude into every other account unless share.conf says otherwise.
-DEFAULT_SHARE=(settings.json CLAUDE.md agents commands keybindings.json)
+# Linked from ~/.claude into every other account, with what share.conf adds
+# and less what it drops (-name): everything of yours Claude Code reads from its
+# config dir. The folders among them are made in ~/.claude when missing.
+DEFAULT_SHARE=(settings.json CLAUDE.md agents commands keybindings.json rules output-styles themes workflows loop.md)
+SHARE_DIRS=" agents commands rules output-styles themes workflows "
 RESERVED=" init add use remove token run uninstall version help default usage priority now spend which "
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # The plugin rewrites a conversation's record each time it starts, so a record
@@ -427,6 +431,7 @@ launch() {
     # this form leaves a prompt after it alone.
     local status=0 load=()
     if starts_session "$bin" ${args[@]+"${args[@]}"}; then
+      share_account "$(dir_of "$account")"
       sync_account "$bin" "$account"
       start_mcp
       if [[ -f "$MCP_FILE" ]]; then load=("--mcp-config=$MCP_FILE"); fi
@@ -541,6 +546,7 @@ case "${1:-}" in
     [[ -z "$owner" ]] || die "$dir is already the account '$owner'"
     if [[ -z "$existing" ]]; then printf '%s\t%s\n' "$name" "$dir" >> "$TABLE"; fi
     link_shared "$dir"
+    share_account "$dir"
     if [[ -z "$(email_of "$dir")" ]]; then
       echo "Account $name is $dir. Starting Claude Code on it: sign in with /login."
       launch "$name"
@@ -601,6 +607,7 @@ case "${1:-}" in
     # prompt; its subcommands (plugin list, edit-hook) are not all in --help,
     # and need nothing synced or loaded.
     if [[ -z "${1:-}" || "$1" == -* ]]; then
+      share_account "$(dir_of "$name")"
       sync_account "$bin" "$name"
       prune_short_records
       start_mcp
