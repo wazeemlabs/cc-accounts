@@ -509,7 +509,10 @@ case "${1:-}" in
   use)
     [[ $# -eq 2 ]] || die "usage: cca use <name>"
     require_account "$2"
-    printf '%s\n' "$2" > "$ROOT/default"
+    # Written beside it and renamed over it, as the plugin writes it: a
+    # session reading it meanwhile saw it empty and took the first account.
+    tmp="$(mktemp "$ROOT/default.XXXXXX")"
+    printf '%s\n' "$2" > "$tmp" && mv "$tmp" "$ROOT/default"
     echo "New sessions start on $2."
     ;;
   remove)
