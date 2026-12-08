@@ -8,6 +8,7 @@ import { context, describeError, exitOf, record, type Context } from './context'
 import { remember } from './keep'
 import { projectName } from './priorities'
 import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked } from './parking'
+import { registerImages } from './images'
 import { registerPane } from './pane'
 import { prune } from './prune'
 import { restore, save } from './saved'
@@ -87,6 +88,7 @@ export const register: Register = on => {
   const state = newState()
   const waiting: { timer: Timer | undefined } = { timer: undefined }
   registerPane(on, state)
+  registerImages(on)
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
   // still runs: it can wait on the machine's lock, and turns ending meanwhile

@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.35.0 (2026-12-08)
+
+- On macOS, the pictures Claude reads (`Read`) or sends you (`SendUserFile`) are drawn in the transcript under the tool's row, as real pixels in Ghostty and kitty and as their path elsewhere. JPEG, HEIC, WebP and other formats are turned into a PNG copy in your user cache folder, at most 1600 pixels a side; each picture keeps its shape within 80 columns by 28 rows.
+
 ## 0.34.0 (2026-12-08)
 
 - Everything of yours that Claude Code reads from its config folder is shared by every account, as it is with one account: user rules (`rules`), output styles, themes, saved workflows, `loop.md` and your own skills join `settings.json`, `CLAUDE.md`, `agents`, `commands` and `keybindings.json`. A user rule, style or skill made on one account was missing on the others, and a session lost it when it moved.
