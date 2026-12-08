@@ -2,6 +2,16 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.33.4 (2026-12-08)
+
+- A session that uses an output style keeps its effort across a move and a reopen. Its main-loop requests are recorded as `repl_main_thread:outputStyle:<style>`, which the effort reader passed over, so `/effort` was lost each time.
+- A move in VS Code reopens on the account it names, as a terminal's does. cca-stream left the choice to cca, which sent a conversation away from an account whose stale reading said spent.
+- Every subagent's spend is counted. Turn ends that came together updated the session's spend record at once and kept one; updates of a file now take turns, and so do parallel artifact notes.
+- A parked session moving to another account is still woken. Another session's waker took it for ended while it relaunched and removed its record; a record now stays until the session runs again, and cca removes ones older than 180 days.
+- cca checks that `cca-keep-args` succeeded. A failure looked like no args, and the run started with none; an unreadable record is now reported and the run keeps its own args.
+- A probe of a full account is a bare run: no sync, no MCP servers, no prune, no conversation recorded, and its timeout ends Claude Code itself.
+- `cca use` writes the default account atomically, so no session reads it empty.
+
 ## 0.33.3 (2026-12-08)
 
 - A move from a terminal that an older cca started now really reopens on the new account. 0.33.2 gave the conversation away from the plugin before the session exited, but a session writes an owner row with its own account as it exits, and that one row brought Claude Code's change-login-or-copy prompt back. The plugin now names the hand-over in the file it leaves beside the switch request, and `cca-keep-args`, which every cca runs from disk after the session has exited, does it. A move that is withdrawn gives nothing away, and a move no longer waits on the transcript lock.

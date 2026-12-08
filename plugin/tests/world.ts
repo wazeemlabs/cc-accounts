@@ -209,10 +209,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async (_$, e) => {
     if (folder.gone && e.init?.cwd === undefined) throw new Error(`$.process.run(${e.argv[0]}) failed to start: ENOENT`)
-    if ((e.argv[0] ?? '').endsWith('/bin/cca')) {
+    if (e.argv[0] === 'env' && e.argv[1] === 'CCA_PROBE=1' && (e.argv[2] ?? '').endsWith('/bin/cca')) {
       // A probe of an account (probe.ts): the run saves the reading its
       // reply carried, here what a test said the account answers.
-      const account = e.argv[1] ?? ''
+      const account = e.argv[3] ?? ''
       probes.asked.push(account)
       if (probes.fails.has(account)) throw new Error('timed out')
       const answer = probes.answers.get(account)

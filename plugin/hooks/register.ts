@@ -109,7 +109,10 @@ export const register: Register = on => {
     // a queued switch included, and the conversation stays recorded on its
     // target.
     const reloaded = await restore($, state, await exitOf($, await $.session.id()))
-    if (ctx?.current !== undefined) {
+    // A probe of an account's limits keeps no conversation: nothing to
+    // record, and no prune to start for one request (probe.ts).
+    const probing = (await $.env.get('CCA_PROBE')) === '1'
+    if (ctx?.current !== undefined && !probing) {
       if (state.pending !== undefined) {
         $.ui.status(`account ${ctx.current.name}, moving to ${state.pending.target}`)
         await $.clock.after(0, () => carryOut($, state))
@@ -129,7 +132,7 @@ export const register: Register = on => {
     // prune() reports its own failures and never rejects; the session does not
     // wait for it. A reload already pruned at this process's first start: one
     // update reloads every session, and each started a prune of every file.
-    if (ctx !== undefined && !reloaded) void prune($, ctx, { all: true })
+    if (ctx !== undefined && !reloaded && !probing) void prune($, ctx, { all: true })
     return result
   }).catch(async ($, e, next) => {
     $.ui.log(`cc-accounts: could not record this session's account (${describeError(next.error)}).`)

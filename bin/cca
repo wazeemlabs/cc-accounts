@@ -393,6 +393,13 @@ prune_short_records() {
 launch() {
   local account="$1"; shift
   local bin; bin="$(claude_bin)"
+  # A probe of an account's limits (plugin/hooks/probe.ts): one print run that
+  # keeps nothing. Claude Code runs in this process, so the plugin's timeout
+  # ends it, and nothing is synced or started for a session that is not kept.
+  if [[ "${CCA_PROBE:-}" == 1 ]]; then
+    apply "$account"
+    exec "$bin" "$@"
+  fi
   mkdir -p "$ROOT/switch"
   # Global: the EXIT trap reads it after this function has returned.
   SWITCH="$ROOT/switch/$$"

@@ -30,9 +30,12 @@ export function probeFile(root: string, account: string): string {
 }
 
 // What asks `account`: a print run on the smallest model that keeps no
-// conversation. cca is beside the plugin it loads.
+// conversation. cca is beside the plugin it loads. CCA_PROBE=1 makes it a
+// bare run: cca execs Claude Code without syncing the account or starting MCP
+// servers, so the timeout ends Claude Code itself, and the plugin in it
+// records no conversation and starts no prune.
 export function probeArgv(pluginRoot: string, account: string): string[] {
-  return [`${pluginRoot}/../bin/cca`, account, '-p', '--model', 'haiku', '--no-session-persistence', PROMPT]
+  return ['env', 'CCA_PROBE=1', `${pluginRoot}/../bin/cca`, account, '-p', '--model', 'haiku', '--no-session-persistence', PROMPT]
 }
 
 // The accounts among `candidates` whose readings show a window at its leave

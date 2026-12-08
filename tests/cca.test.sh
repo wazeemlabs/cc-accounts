@@ -82,6 +82,13 @@ echo 1 > "$CCA_ROOT/by-session/$ID"
 "$CCA" run --resume "$ID"
 check "a resumed conversation keeps to the account it last ran on" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
 
+# A probe of an account's limits (plugin/hooks/probe.ts) is a bare run: the
+# account applied and Claude Code exec'd, so the plugin's timeout reaches it.
+setup
+CCA_PROBE=1 "$CCA" 2 -p --model haiku --no-session-persistence "Reply ok" 2>/dev/null
+check "a probe runs Claude Code on the account it names, as it is" \
+  "dir=$HOME/.claude-two account=2 args=-p --model haiku --no-session-persistence Reply ok" "$(cat "$LOG")"
+
 # A resume is held to its account only while that account can serve it: a
 # print run on a spent account fails before any model runs, and nothing would
 # move it (2026-12-02, the WhatsApp gateway's runner).

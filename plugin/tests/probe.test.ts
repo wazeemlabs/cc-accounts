@@ -42,6 +42,16 @@ async function stopAtLimit($: Parameters<typeof endTurn>[0], w: ReturnType<typeo
   await w.clock.advance(0)
 }
 
+describe("a probe's own run", () => {
+  test('records no conversation and starts no prune', async ($, on) => {
+    const w = world(on, { ...SUPERVISED, CCA_PROBE: '1' })
+    await $.session.start(START)
+    await w.clock.advance(0)
+    expect(w.files.has(BY_SESSION)).toBe(false)
+    expect(w.prunes.argv).toEqual([])
+  })
+})
+
 describe('an account that reads full is asked before a session gives up on it', () => {
   // 2026-11-24: an account reset from the account itself read "week 100%"
   // for hours, and every session stayed on spent accounts.
