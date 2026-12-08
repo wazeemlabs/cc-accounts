@@ -149,8 +149,10 @@ class Supervisor:
         # SIGUSR1 writes here; pump_releases reads it.
         self.release_read, self.release_write = os.pipe()
 
-    def env(self):
-        """The child's environment. CCA_STREAM_FRESH and CCA_STREAM_RESUMED
+    def env(self, account=None):
+        """The child's environment; CCA_MOVE_TO names the account a move
+        reopens the conversation on, which cca then takes over its own
+        choice, as a terminal's relaunch does. CCA_STREAM_FRESH and CCA_STREAM_RESUMED
         are what a cca-stream from 0.14.0 gave its children, which offered a
         plugin to end the panel's process after a move; one started from such
         a session's shell would pass them on."""
@@ -158,11 +160,14 @@ class Supervisor:
                'CCA_STREAM_PID': str(os.getpid())}
         env.pop('CCA_STREAM_FRESH', None)
         env.pop('CCA_STREAM_RESUMED', None)
+        env.pop('CCA_MOVE_TO', None)
+        if account is not None:
+            env['CCA_MOVE_TO'] = account
         return env
 
-    def start(self, args):
+    def start(self, args, account=None):
         return subprocess.Popen([self.options.cca, self.options.bin, *args], stdin=subprocess.PIPE,
-                                stdout=subprocess.PIPE, env=self.env())
+                                stdout=subprocess.PIPE, env=self.env(account))
 
     def send(self, child, line):
         """Writes one line to the child; False when it has gone."""
@@ -314,7 +319,7 @@ class Supervisor:
                 return 128 - status if status < 0 else status
             account, conversation, follow_up = request
             log(f'resuming {conversation} on account {account}' + ''.join(f', {name} {value}' for name, value in kept.items()))
-            child = self.start(relaunch_args(self.args, conversation, kept))
+            child = self.start(relaunch_args(self.args, conversation, kept), account)
             # The setup, the panel's requests the old child left open, the
             # plugin's follow-up, then the messages the old child never took,
             # ahead of what the panel sent meanwhile.

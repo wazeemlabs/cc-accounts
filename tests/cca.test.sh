@@ -345,6 +345,19 @@ check "and the wrapper exits with the reopened run's status" "0" "$status"
 check "and says what it did" "cca: resuming $ID on account 2" "$(cat "$WORK/err")"
 check "and leaves no switch file behind" "0" "$(find "$CCA_ROOT/switch" -type f | wc -l | tr -d ' ')"
 
+# The account a move names wins, as in a terminal, even one whose last
+# reading says spent (limits reset by hand): cca-stream used to leave the
+# choice to cca, which sent the conversation elsewhere.
+setup
+echo 2 > "$CCA_ROOT/by-session/$ID"
+echo 3 > "$CCA_ROOT/start"
+spent_reading 2 100 100
+mkfifo "$WORK/panel"; exec 3<>"$WORK/panel"
+FAKE_SWITCH="2 $ID" "$CCA" "$CCA_CLAUDE" --input-format stream-json <&3 2>/dev/null
+exec 3>&-; rm -f "$WORK/panel"
+check "a switch in a VS Code session reopens on the account it names even when its reading says spent" \
+  "dir=$HOME/.claude-two account=2 args=--input-format stream-json --resume $ID" "$(sed -n 2p "$LOG")"
+
 setup
 echo 2 > "$CCA_ROOT/by-session/$ID"
 mkfifo "$WORK/panel"; exec 3<>"$WORK/panel"

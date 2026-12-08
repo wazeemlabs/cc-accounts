@@ -576,7 +576,12 @@ case "${1:-}" in
       mkdir -p "$ROOT/switch"
       exec python3 -I "$LIBEXEC/cca-stream" --switch "$ROOT/switch/$$" --cca "$HERE/bin/cca" --bin "$bin" -- "$@"
     fi
-    name="$(choose "$@")"
+    # A move under cca-stream names its account, as the switch file does for
+    # a terminal's relaunch: the one the person or the balancer asked for,
+    # even when its last reading says spent (limits reset by hand).
+    name="${CCA_MOVE_TO:-}"
+    unset CCA_MOVE_TO
+    if [[ -z "$name" || -z "$(dir_of "$name")" ]]; then name="$(choose "$@")"; fi
     apply "$name"
     own "$name" "$@"
     remember "$@"
