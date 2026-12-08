@@ -3,7 +3,7 @@
 // process with them. 2026-11-14: a session on Fable 5.2 came back on Opus 5.5
 // after a move, and an effort set for the session alone was lost too.
 import { describe, expect, test } from 'claude-code/testing'
-import { effortIn } from '../hooks/keep'
+import { effortIn, isMainSource } from '../hooks/keep'
 import { HOME, ROOT, SELF, SESSION, SHELL, START, SUPERVISED, SWITCH, TERMINAL, limits, run, turn, world } from './world'
 
 const KEPT = `${SWITCH}.keep`
@@ -17,6 +17,16 @@ function request(effort: unknown, querySource = 'sdk'): string {
 }
 
 describe('what a move keeps', () => {
+  test('a main-loop request of a session with an output style counts, and other sources do not', () => {
+    expect(isMainSource('repl_main_thread:outputStyle:Concise')).toBe(true)
+    expect(isMainSource('sdk')).toBe(true)
+    expect(isMainSource('repl_main_thread')).toBe(true)
+    expect(isMainSource('agent:custom')).toBe(false)
+    expect(isMainSource('repl_main_threadx')).toBe(false)
+    expect(effortIn(`${request('high', 'repl_main_thread:outputStyle:Concise')}\n${request('low', 'compact')}\n`)).toBe('high')
+  })
+
+
   test("the session's model and the effort of its last request are left beside the switch request", async ($, on) => {
     const w = world(on, SUPERVISED)
     w.model.value = 'claude-fable-5-2[1m]'

@@ -222,6 +222,22 @@ own() {
 # picked in a session lives as long as its process, and a new process starts
 # on the settings' model: the editor restarted, and every session it reopened
 # came back on another model (2026-11-19).
+# Runs cca-keep-args with "$@" and sets KEPT_ARGS to the args it prints.
+# Its status is returned, so a caller can keep what it had: read through a
+# process substitution, a helper that failed looked like one with no args.
+KEPT_ARGS=()
+keep_args() {
+  local out status=0 arg
+  out="$(mktemp "${TMPDIR:-/tmp}/cca-keep-args.XXXXXX")" || return 1
+  "$LIBEXEC/cca-keep-args" "$@" > "$out" || status=$?
+  KEPT_ARGS=()
+  if (( status == 0 )); then
+    while IFS= read -r -d '' arg; do KEPT_ARGS+=("$arg"); done < "$out"
+  fi
+  rm -f "$out"
+  return "$status"
+}
+
 REMEMBERED=()
 remember() {
   REMEMBERED=("$@")
@@ -230,10 +246,11 @@ remember() {
   [[ "${CCA_REMEMBER:-}" == off ]] && return 0
   local id; id="$(resume_id "$@")"
   [[ -n "$id" && -s "$ROOT/models/$id" ]] || return 0
-  REMEMBERED=()
-  local arg
-  while IFS= read -r -d '' arg; do REMEMBERED+=("$arg"); done \
-    < <("$LIBEXEC/cca-keep-args" --remembered "$ROOT/models/$id" "$@")
+  if keep_args --remembered "$ROOT/models/$id" "$@"; then
+    REMEMBERED=(${KEPT_ARGS[@]+"${KEPT_ARGS[@]}"})
+  else
+    echo "cca: could not read the model and effort conversation $id last ran on; it starts on Claude Code's setting" >&2
+  fi
 }
 
 # Whether the account's last reading has a window used up (libexec/cca-usage).
@@ -418,12 +435,14 @@ launch() {
       || die "switch file held '$next_account $id', not '<account> <conversation id>'"
     echo "cca: resuming $id on account $next_account" >&2
     account="$next_account"
-    args=()
-    local arg
     # The plugin leaves the model and effort the session ran on beside the
     # request; they replace the first run's --model and --effort.
-    while IFS= read -r -d '' arg; do args+=("$arg"); done \
-      < <("$LIBEXEC/cca-keep-args" --kept "$switch.keep" "$bin" ${first[@]+"${first[@]}"})
+    if keep_args --kept "$switch.keep" "$bin" ${first[@]+"${first[@]}"}; then
+      args=(${KEPT_ARGS[@]+"${KEPT_ARGS[@]}"})
+    else
+      echo "cca: could not carry this session's options over; $id reopens on Claude Code's settings" >&2
+      args=()
+    fi
     args+=(--resume "$id")
     if [[ -n "$follow_up" ]]; then args+=("$follow_up"); fi
   done

@@ -474,6 +474,15 @@ printf 'model claude-opus-5-5\neffort xhigh\n' > "$CCA_ROOT/models/$ID"
 check "a resumed conversation starts on the model and effort it last ran on" \
   "dir=unset account=1 args=--model claude-opus-5-5 --effort xhigh --resume $ID" "$(cat "$LOG")"
 
+# A record that cannot be read used to make cca-keep-args fail, and the
+# process substitution turned that into a run with no args at all.
+setup
+mkdir -p "$CCA_ROOT/models"
+printf 'model \377\376\n' > "$CCA_ROOT/models/$ID"
+"$CCA" run --add-dir /a --resume "$ID" 2>"$WORK/err"
+check "a remembered record that cannot be read is reported and the run keeps its own args" \
+  "dir=unset account=1 args=--add-dir /a --resume $ID|1" "$(cat "$LOG")|$(grep -c 'could not read' "$WORK/err")"
+
 setup
 mkdir -p "$CCA_ROOT/models"
 printf 'model claude-opus-5-5\neffort xhigh\n' > "$CCA_ROOT/models/$ID"

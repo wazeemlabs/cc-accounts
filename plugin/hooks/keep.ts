@@ -23,8 +23,15 @@ import { transcriptArgs } from './prune'
 // The levels `claude --effort` takes (2.1.325).
 export const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 // The query sources of main-loop requests: the VS Code panel's (stream-json)
-// and a terminal's. Subagents, titles and compaction record others.
+// and a terminal's. Subagents, titles and compaction record others. A session
+// with an output style adds it after a colon (2.1.339:
+// `repl_main_thread:outputStyle:Concise`), so the name before it counts.
 const MAIN_SOURCES: ReadonlySet<string> = new Set(['sdk', 'repl_main_thread'])
+const MAIN_SOURCE_PATTERN = '"querySource":"(sdk|repl_main_thread)(:[^"]*)?"'
+
+export function isMainSource(querySource: string): boolean {
+  return MAIN_SOURCES.has(querySource.split(':')[0] ?? '')
+}
 // A model id or alias as Claude Code takes it: `claude-fable-5-2[1m]`, `opus`.
 const MODEL = /^[A-Za-z0-9._:/[\]-]+$/
 
@@ -67,7 +74,7 @@ export function effortIn(rows: string): string | undefined {
     }
     if (typeof row !== 'object' || row === null) continue
     const { type, querySource, params } = row as { type?: unknown; querySource?: unknown; params?: { output_config?: { effort?: unknown } } }
-    if (type !== 'api-request' || typeof querySource !== 'string' || !MAIN_SOURCES.has(querySource)) continue
+    if (type !== 'api-request' || typeof querySource !== 'string' || !isMainSource(querySource)) continue
     const effort = params?.output_config?.effort
     return typeof effort === 'string' && EFFORTS.has(effort) ? effort : undefined
   }
@@ -92,7 +99,7 @@ export async function keptNow($: EngineInterface): Promise<Kept> {
     $,
     ctx.shared,
     await $.session.id(),
-    `grep -h '"type":"api-request"' "$f" | grep -E '"querySource":"(sdk|repl_main_thread)"' | tail -n 1`,
+    `grep -h '"type":"api-request"' "$f" | grep -E '${MAIN_SOURCE_PATTERN}' | tail -n 1`,
   )
   if (exitCode !== 0) {
     $.ui.log(`cc-accounts: could not read this session's effort (${stderr.trim()}); the move keeps Claude Code's setting.`)

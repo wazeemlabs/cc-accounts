@@ -139,11 +139,15 @@ def own_args(value):
 
 def kept_lines(path):
     """The lines of a file the plugin left; none when there is none (a
-    plugin before 0.17.0 writes none)."""
+    plugin before 0.17.0 writes none), or when it cannot be read, which is
+    reported: the args still come out, without what it kept."""
     try:
         with open(path, encoding='utf-8') as handle:
             return handle.read().splitlines()
     except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError) as error:
+        print(f'cca: could not read {path} ({error}); what it keeps is not carried over', file=sys.stderr)
         return []
 
 
