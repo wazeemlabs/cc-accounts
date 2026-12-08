@@ -104,6 +104,26 @@ export function runOnTranscript(
 let writesStarted = 0
 
 // Writes a file other sessions and cca read while it may be rewritten: a
+// One read-change-write of a file at a time in this process, in the order
+// they were asked for. The main loop's and every subagent's hooks run in one
+// process, and two updates whose reads overlapped kept only one change.
+const updating = new Map<string, Promise<unknown>>()
+export function updateFile<T>(path: string, update: () => Promise<T>): Promise<T> {
+  const before = updating.get(path) ?? Promise.resolve()
+  // The next update waits for this one whether it succeeded or not; its
+  // failure is the caller's, through the promise returned.
+  const done = before.then(update, update)
+  const settled = done.then(
+    () => undefined,
+    () => undefined,
+  )
+  updating.set(path, settled)
+  void settled.then(() => {
+    if (updating.get(path) === settled) updating.delete(path)
+  })
+  return done
+}
+
 // temporary file beside it, named for this session and this write so that
 // writers never share one, then renamed over it, so a reader sees the old
 // text or the new and never half of it.

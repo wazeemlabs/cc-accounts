@@ -15,7 +15,7 @@
 // sessions share. A move then says which artifacts stayed behind and what
 // keeps each one, and an Artifact call on one of them carries the same words.
 import type { EngineInterface } from 'claude-code'
-import { describeError, run, writeAtomic } from './context'
+import { describeError, run, updateFile, writeAtomic } from './context'
 
 export type Published = { url: string; file: string; account: string }
 
@@ -153,6 +153,9 @@ export async function readNotes($: EngineInterface, root: string, sessionId: str
 export async function saveNote($: EngineInterface, root: string, sessionId: string, note: Published): Promise<void> {
   const made = await run($, ['mkdir', '-p', `${root}/artifacts`])
   if (made.exitCode !== 0) throw new Error(`could not make ${root}/artifacts: ${made.stderr.trim()}`)
-  const notes = withNote(await readNotes($, root, sessionId), note)
-  await writeAtomic($, notesFile(root, sessionId), `${JSON.stringify(notes, null, 1)}\n`)
+  // Parallel publishes note at once: one update at a time keeps them all.
+  await updateFile(notesFile(root, sessionId), async () => {
+    const notes = withNote(await readNotes($, root, sessionId), note)
+    await writeAtomic($, notesFile(root, sessionId), `${JSON.stringify(notes, null, 1)}\n`)
+  })
 }

@@ -6,7 +6,7 @@
 // in points, one percent of a Max 5x week. budgets.ts holds projects to
 // their allowance in those points.
 import type { EngineInterface } from 'claude-code'
-import { writeAtomic } from './context'
+import { updateFile, writeAtomic } from './context'
 import { familyOf } from './failures'
 import type { Reading } from './usage'
 
@@ -122,8 +122,8 @@ export function sessionFolders(text: string): Map<string, number> | undefined {
 }
 
 // Adds a turn's cost to this session's record of the day, under the folder
-// it works in now. Only this session writes its file, so there is no one to
-// race.
+// it works in now. Only this session's process writes its file, but its main
+// loop and its subagents end turns at once, so the updates take turns.
 export async function recordSpend(
   $: EngineInterface,
   root: string,
@@ -133,9 +133,11 @@ export async function recordSpend(
   tokens: number,
 ): Promise<void> {
   const file = `${spendDir(root, dayOf(at))}/${sessionId}.json`
-  const folders = ((await $.fs.exists(file)) ? sessionFolders(await $.fs.read(file)) : undefined) ?? new Map<string, number>()
-  folders.set(cwd, (folders.get(cwd) ?? 0) + tokens)
-  await writeAtomic($, file, `${JSON.stringify({ folders: Object.fromEntries(folders) })}\n`)
+  await updateFile(file, async () => {
+    const folders = ((await $.fs.exists(file)) ? sessionFolders(await $.fs.read(file)) : undefined) ?? new Map<string, number>()
+    folders.set(cwd, (folders.get(cwd) ?? 0) + tokens)
+    await writeAtomic($, file, `${JSON.stringify({ folders: Object.fromEntries(folders) })}\n`)
+  })
 }
 
 // Every session's and client's spend on `day`: a session's one entry for

@@ -270,6 +270,15 @@ describe('a session over its budget is parked between turns', () => {
     expect(w.files.get(`${spendDir(ROOT, '1970-01-02')}/${SESSION}.json`)).toBe('{"folders":{"/work":5}}\n')
   })
 
+  test('subagents that end turns at once each add their cost', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    await $.session.start(START)
+    const end = (agentId: string) =>
+      $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: agentId, reason: 'answer', agentId, usage: cost('claude-opus-5-5', 200) })
+    await Promise.all([end('a'), end('b'), end('c')])
+    expect(w.files.get(`${spendDir(ROOT, '1970-01-01')}/${SESSION}.json`)).toBe('{"folders":{"/work":3000}}\n')
+  })
+
   test('a reading of the week is added to the day\'s calibration', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
