@@ -116,7 +116,7 @@ describe('/account sessions', () => {
     w.running.add('10').add('20')
     w.processes.table = PS
     const { text } = await $.command.run(run('sessions'))
-    expect(text.split('\n').slice(0, 3)).toEqual([
+    expect((text ?? '').split('\n').slice(0, 3)).toEqual([
       'session  project  account  where    state                        up     memory  helpers',
       'tab 20   shop     2        VS Code  idle 2h 0m, 1 in background  1h 0m  500 MB  -',
       'tab 10   shop     1        VS Code  working                      1h 0m  400 MB  3, 200 MB  ← this session',

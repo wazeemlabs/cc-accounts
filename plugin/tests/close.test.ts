@@ -113,7 +113,7 @@ describe('/account close: ending them', () => {
     const w = machine(on)
     await $.session.start(START)
     const { text } = await $.command.run(run('close stale'))
-    expect(text.startsWith('Closing Old notes (idle 2d 0h), holding 300 MB.')).toBe(true)
+    expect((text ?? '').startsWith('Closing Old notes (idle 2d 0h), holding 300 MB.')).toBe(true)
     await w.clock.advance(0)
     await w.clock.advance(500)
     await w.logged(line => line.startsWith('cc-accounts: closed'))

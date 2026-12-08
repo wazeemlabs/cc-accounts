@@ -18,6 +18,7 @@ import {
   run,
   startTurn,
   turn,
+  agent,
   world,
 } from './world'
 
@@ -143,10 +144,10 @@ describe('/account waits for the work a switch would stop', () => {
   test('a switch waits for a background subagent the agent list shows running', async ($, on) => {
     const w = world(on, STREAM)
     await $.session.start(START)
-    w.agents.push({ id: 'a1', description: 'scout', type: 'general-purpose', status: 'running' })
+    w.agents.push(agent({ id: 'a1', description: 'scout', type: 'general-purpose', status: 'running' }))
     const { text } = await $.command.run(run('2'))
     expect(text).toContain('waiting for 1 background task (subagent "scout") to end')
-    w.agents.splice(0, 1, { id: 'a1', description: 'scout', type: 'general-purpose', status: 'completed' })
+    w.agents.splice(0, 1, agent({ id: 'a1', description: 'scout', type: 'general-purpose', status: 'completed' }))
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.killed).toEqual([SIGINT])

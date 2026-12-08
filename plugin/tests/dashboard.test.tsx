@@ -15,7 +15,7 @@ function machine(on: Parameters<typeof world>[0]) {
   const w = world(on, SUPERVISED)
   // Whether a surface draws the pane, as $.ui.open answers.
   const placed = { is: true }
-  on('ui.open', () => ({ value: { isPlaced: placed.is } }))
+  on('ui.open', () => ({ value: placed.is ? { isPlaced: true } : { isPlaced: false, reason: 'no room' } }))
   const now = w.clock.now()
   const registry = (pid: number, sessionId: string, name: string, extra: object) =>
     w.files.set(`${HOME}/.claude-shared/sessions/${pid}.json`, JSON.stringify({ pid, sessionId, cwd: '/Users/me/work/shop', name, entrypoint: 'claude-desktop', startedAt: now - 72 * HOUR, ...extra }))

@@ -418,3 +418,15 @@ export function session(w: World, pid: number, account: string, live = true, cwd
   w.files.set(`${ROOT}/by-session/s-${pid}`, `${account}\n`)
   if (live) w.running.add(String(pid))
 }
+
+// A subagent as the agent list answers it: what a test states, and the rest
+// of AgentInfo at neutral values. A status the task list has no word for
+// (waiting, idle) reads as running there.
+export function agent(fields: Pick<AgentInfo, 'id' | 'description' | 'type' | 'status'>): AgentInfo {
+  const { status } = fields
+  const taskStatus: AgentInfo['taskStatus'] = status === 'waiting' || status === 'idle' ? 'running' : status
+  return {
+    kind: 'local_agent', taskStatus, label: fields.description, startTime: 0, cwd: '/',
+    tokenCount: 0, tokenSamples: [], hasRow: true, ...fields,
+  }
+}

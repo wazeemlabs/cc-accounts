@@ -95,7 +95,7 @@ export async function restore($: EngineInterface, state: SwitchState, exitNow: P
   // A queued switch goes on only where this process can still be ended for it.
   // One saved with no word of who asked is a person's, never decided again.
   state.pending = saved.pending !== null && exitNow !== undefined
-    ? { ...saved.pending, by: saved.pending.by ?? 'person', exit: exitNow }
+    ? { ...saved.pending, from: saved.pending.from, stop: saved.pending.stop, by: saved.pending.by ?? 'person', exit: exitNow }
     : undefined
   return true
 }
