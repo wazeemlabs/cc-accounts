@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.39.1 (2026-12-09)
+
+- No restart for a compaction that already happened. 0.39.0 upgraded a session's transcript record from the file's end alone and wrote that it held no compaction, so the next prune rewrite, or a row Claude Code removed, made the old compaction look new and restarted the session for nothing. A record now notes the last compaction only when it knows it (`''` for none); the null 0.39.0 wrote counts as unknown. A compaction written past the last look counts at once, also with a record from before 0.39.0.
+- The CPU sample behind an idle background shell no longer copies a list per process.
+
 ## 0.39.0 (2026-12-08)
 
 - The restart after a compaction now happens where an organization's plugin hides `session.compact` from cca, as `cc-plugin-sec-default` does: 0.38 never restarted such a session. The turn's transcript prune now tells of a compaction, by the last compact boundary it saw in each transcript.

@@ -36,7 +36,9 @@ export function treeCpu(table: string, root: string): Map<string, number> {
   for (const line of table.split('\n')) {
     const [pid, ppid, time] = line.trim().split(/\s+/)
     if (pid === undefined || ppid === undefined || time === undefined) continue
-    children.set(ppid, [...(children.get(ppid) ?? []), pid])
+    const siblings = children.get(ppid)
+    if (siblings === undefined) children.set(ppid, [pid])
+    else siblings.push(pid)
     cpu.set(pid, cpuSeconds(time))
   }
   const tree = new Map<string, number>()

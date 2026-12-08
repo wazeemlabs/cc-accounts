@@ -72,12 +72,23 @@ class Since(Transcript):
         self.since('--all')
         self.assertEqual(self.compacted(self.since()), [])
 
-    def test_a_tail_from_before_boundaries_were_kept_tells_none_then_counts(self):
+    def test_a_boundary_past_a_tail_from_before_boundaries_were_kept_is_told(self):
         self.write([message('a', None)])
-        self.tails.write_text(json.dumps({str(self.path): [self.path.stat().st_ino, 0]}))
+        self.tails.write_text(json.dumps({str(self.path): [self.path.stat().st_ino, self.path.stat().st_size]}))
         self.append([boundary('k')])
+        self.assertEqual(self.compacted(self.since()), [str(self.path)])
+
+    def test_a_tail_that_never_saw_the_files_boundary_tells_none_when_the_file_is_read_whole(self):
+        # 0.39.0 upgraded an old tail from the file's end alone and kept null:
+        # the file's older boundary, read whole after a rewrite, is no compaction.
+        self.write([message('a', None), boundary('k'), message('b', 'k')])
+        self.tails.write_text(json.dumps({str(self.path): [self.path.stat().st_ino, self.path.stat().st_size, None]}))
+        self.since()
+        other = self.write([boundary('k'), message('b', 'k'), message('c', 'b')], self.folder / 'new.tmp')
+        os.replace(other, self.path)
         self.assertEqual(self.compacted(self.since()), [])
-        self.append([boundary('k3')])
+        other = self.write([boundary('k'), message('b', 'k'), boundary('k5'), message('d', 'k5')], self.folder / 'new.tmp')
+        os.replace(other, self.path)
         self.assertEqual(self.compacted(self.since()), [str(self.path)])
 
     def test_a_subagents_compaction_is_not_told(self):
