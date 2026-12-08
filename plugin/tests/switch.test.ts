@@ -2,7 +2,9 @@ import { describe, expect, test } from 'claude-code/testing'
 import { describeTasks, isWatch, parseRecord, taskStarted, turnMark, working } from '../hooks/background'
 import {
   BY_SESSION,
+  HOME,
   RECORD,
+  ROOT,
   SCOUT,
   SELF,
   SESSION,
@@ -295,6 +297,35 @@ describe('/account waits for the work a switch would stop', () => {
     expect([w.files.has(SWITCH), w.ran]).toEqual([false, []])
     await turn($, w, [])
     await w.clock.advance(0)
+    expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n`)
+    expect(w.ran).toEqual(['exit'])
+  })
+
+  for (const [where, env] of [['a terminal', TERMINAL], ['cca-stream', SUPERVISED]] as const) {
+    test(`a move gives the conversation to the account it reopens on, in ${where}`, async ($, on) => {
+      const w = world(on, env)
+      await $.session.start(START)
+      await turn($, w, [])
+      await $.command.run(run('2'))
+      await w.clock.advance(0)
+      expect(w.owned).toEqual([[
+        '--projects', `${HOME}/.claude-shared/projects`,
+        '--lock', `${ROOT}/prune.lock`,
+        '--config', `${HOME}/.claude-two/.claude.json`,
+        '--session', SESSION,
+      ]])
+      expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n`)
+    })
+  }
+
+  test('a conversation that cannot be given away still moves, and says Claude Code may ask', async ($, on) => {
+    const w = world(on, TERMINAL)
+    w.owns.fails = true
+    await $.session.start(START)
+    await turn($, w, [])
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.logs).toContain('cc-accounts: could not give this conversation to 2 (own.py: boom); Claude Code may ask to change login or copy it.')
     expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n`)
     expect(w.ran).toEqual(['exit'])
   })

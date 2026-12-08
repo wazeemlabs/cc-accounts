@@ -204,6 +204,9 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     const deny = denied.get(e.tool)
     return deny === undefined ? { result: results.get(e.tool) as never, text: '' } : { deny }
   })
+  // Each own.py run's arguments, and whether it fails.
+  const owned: string[][] = []
+  const owns = { fails: false }
   let signals = 0
   const done = (exitCode: number, stderr = '') =>
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
@@ -218,6 +221,11 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       const answer = probes.answers.get(account)
       if (answer !== undefined) files.set(`${ROOT}/usage/${account}.json`, answer)
       return done(answer === undefined ? 1 : 0)
+    }
+    if (e.argv[0] === 'python3' && (e.argv[1] ?? '').endsWith('/hooks/own.py')) {
+      // own.py: the conversation given to an account before a move reopens it.
+      owned.push(e.argv.slice(2))
+      return done(owns.fails ? 1 : 0, owns.fails ? 'own.py: boom' : '')
     }
     if (e.argv[0] === 'mv') {
       // mv -f <from> <to>
@@ -316,7 +324,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   })
   return {
     files, ran, statuses, logs, clock, killed, agents, state, results, denied, limits, running, writes, released, slow, transcript, settings, model,
-    folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes,
+    folder, failWrites, where, prunes, debug, owned, owns, logged, submitted, sent, delivery, window, processes, others, helpers, probes,
   }
 }
 

@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.33.2 (2026-12-08)
+
+- A move asked from a terminal session that an older cca started also goes on on the new account. A running `cca` keeps the code it started with, so one started before 0.33.0 still resumed the conversation unchanged and Claude Code asked to change login or copy it. The plugin, which every session reloads, now gives the conversation to the target account itself just before the session exits for a move.
+
 ## 0.33.1 (2026-12-08)
 
 - A conversation is given only to another account of the organization it started in. 0.33.0 also rewrote the organization, so a conversation could leave an organization whose policy keeps its conversations inside it. A move between organizations now stops at Claude Code's own prompt, as it did before 0.33.0.
