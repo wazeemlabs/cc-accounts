@@ -4,7 +4,7 @@
 // (so a frame is never read half written), and the row's Image is swapped
 // to each new frame (`$.ui.blit`) while ffmpeg plays the sound. Ghostty and
 // kitty draw it; elsewhere the row is its text. A sound plays with afplay.
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, ImageBlitArgs, RenderElement } from 'claude-code'
 import { boxFor, cache, cacheName, clock, once } from './media-files'
 
 const FPS = 12
@@ -13,7 +13,9 @@ const FPS = 12
 export const FRAME_SIDE = 640
 
 type Video = { poster: string; width: number; height: number; seconds: number; hasSound: boolean; frame: { width: number; height: number } }
-type Playing = { path: string; stop: () => void }
+// What plays now: `id` is its row and file, so the same file sent twice
+// plays in the row pressed alone.
+type Playing = { id: string; stop: () => void; isStopped: boolean }
 
 const videos = new Map<string, Promise<Video>>()
 const sounds = new Map<string, Promise<number>>()
@@ -61,31 +63,45 @@ async function probeSound($: EngineInterface, path: string): Promise<number> {
 }
 
 function stopPlaying(): void {
-  playing?.stop()
+  if (playing === undefined) return
+  playing.isStopped = true
+  playing.stop()
   playing = undefined
 }
 
-// Runs a child until it ends or `stop` is called; `ended` runs either way.
-function run($: EngineInterface, path: string, argv: string[], ended: () => Promise<void>): void {
+// Runs a child until it ends or is stopped; `ended` runs either way. A
+// child that fails on its own is logged with the end of what it wrote.
+function run($: EngineInterface, id: string, path: string, argv: string[], ended: () => Promise<void>): Playing {
   stopPlaying()
   const child = $.process.spawn({ argv })
-  const mine: Playing = { path, stop: () => { void child.return(undefined as never) } }
+  const mine: Playing = { id, stop: () => { void child.return(undefined as never) }, isStopped: false }
   playing = mine
   $.ui.invalidate('ui.render')
   void (async () => {
+    let said = ''
     try {
-      for await (const _ of child) { /* the player writes nothing we read */ }
+      let step = await child.next()
+      while (!step.done) {
+        if (step.value.stream === 'stderr') said = (said + step.value.text).slice(-400)
+        step = await child.next()
+      }
+      const end = step.value
+      if (!mine.isStopped && (end.code !== 0 || end.signal !== null)) {
+        $.ui.log(`cc-accounts: playing ${path} failed (${end.signal ?? `exit ${end.code}`}): ${said.trim()}`)
+      }
     } catch (error) {
-      $.ui.log(`cc-accounts: playing ${path} failed (${String(error)})`)
+      if (!mine.isStopped) $.ui.log(`cc-accounts: playing ${path} failed (${String(error)})`)
     } finally {
+      mine.isStopped = true
       if (playing === mine) playing = undefined
       await ended().catch(error => $.ui.log(`cc-accounts: after playing ${path}: ${String(error)}`))
       $.ui.invalidate('ui.render')
     }
   })()
+  return mine
 }
 
-function playVideo($: EngineInterface, path: string, video: Video, requestId: string, key: string): void {
+function playVideo($: EngineInterface, id: string, path: string, video: Video, requestId: string, key: string): void {
   void (async () => {
     const { columns, rows } = boxFor(video.width, video.height)
     const { width, height } = video.frame
@@ -99,25 +115,26 @@ function playVideo($: EngineInterface, path: string, video: Video, requestId: st
     ]
     let generation = 0
     let seen = false
-    const swap = (source: Parameters<EngineInterface['ui']['blit']>[0]['source']) =>
+    const swap = (source: ImageBlitArgs['source']) =>
       $.ui.blit({ requestId, key, source, columns, rows })
-    const stopTicks = $.clock.every(Math.round(1000 / FPS), () => {
+    const ticks = $.clock.every(Math.round(1000 / FPS), () => {
       void (async () => {
         if (!seen) seen = (await $.fs.stat(frame)).kind === 'file'
-        if (!seen) return
+        // A tick that was under way when playing stopped must not cover the
+        // first frame put back.
+        if (!seen || mine.isStopped) return
         generation += 1
         const swapped = await swap({ file: frame, format: 'rgb', width, height, generation })
-        if (swapped.deny !== undefined) {
-          // No picture here (another terminal, or it was scrolled away and
-          // dropped): stop the sound with it.
+        if (swapped.deny !== undefined && !mine.isStopped) {
+          // No picture here (another surface, or the row was dropped from
+          // the screen): the sound stops with it.
           $.ui.log(`cc-accounts: ${path} cannot play here (${swapped.deny})`)
-          stopTicks()
-          if (playing?.path === path) stopPlaying()
+          if (playing === mine) stopPlaying()
         }
-      })()
+      })().catch(error => $.ui.log(`cc-accounts: a frame of ${path} failed (${String(error)})`))
     })
-    run($, path, argv, async () => {
-      stopTicks()
+    const mine = run($, id, path, argv, async () => {
+      ticks.cancel()
       await swap({ file: video.poster, format: 'png', generation: Date.now() })
       await $.process.run(['rm', '-f', frame])
     })
@@ -132,17 +149,21 @@ export async function playerRow(
   path: string,
   kind: 'video' | 'audio',
   requestId: string,
-): Promise<unknown> {
+): Promise<RenderElement | null> {
   const { Box, Button, Image, Text } = $.ui.resolve(e)
   const name = path.split('/').pop() ?? path
-  const isPlaying = playing?.path === path
-  const toggle = (start: () => void) => () => (isPlaying ? stopPlaying() : start())
+  const id = `${requestId}\0${path}`
+  const isPlaying = playing?.id === id
+  // Read at the press, not the draw: a row not yet redrawn after its file
+  // ended still starts it.
+  const toggle = (start: () => void) => () => (playing?.id === id ? stopPlaying() : start())
+  const label = (seconds: number) => <>{isPlaying ? '■ stop' : '▶ play'} {name} <Text dimColor>{clock(seconds)}</Text></>
   if (kind === 'audio') {
     const seconds = await once($, sounds, path, () => probeSound($, path))
     if (seconds === undefined) return null
     return (
-      <Button key={`play-${path}`} onPress={toggle(() => run($, path, ['afplay', path], async () => {}))}>
-        {isPlaying ? '■ stop' : '▶ play'} {name} <Text dimColor>{clock(seconds)}</Text>
+      <Button key={`play-${path}`} onPress={toggle(() => { run($, id, path, ['afplay', path], async () => {}) })}>
+        {label(seconds)}
       </Button>
     )
   }
@@ -153,8 +174,8 @@ export async function playerRow(
   return (
     <Box flexDirection="column">
       <Image key={key} source={{ file: video.poster, format: 'png' }} columns={columns} rows={rows} alt={path} />
-      <Button key={`play-${path}`} onPress={toggle(() => playVideo($, path, video, requestId, key))}>
-        {isPlaying ? '■ stop' : '▶ play'} {name} <Text dimColor>{clock(video.seconds)}</Text>
+      <Button key={`play-${path}`} onPress={toggle(() => playVideo($, id, path, video, requestId, key))}>
+        {label(video.seconds)}
       </Button>
     </Box>
   )

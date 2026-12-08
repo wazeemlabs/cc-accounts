@@ -1,5 +1,5 @@
 // What the media rows share: which files a tool call holds and of what kind,
-// the cache folder their copies go to, a once-per-file memo, and the box of
+// the temporary folder their copies go to, a once-per-file memo, and the box of
 // cells a picture keeps its shape in.
 import type { EngineInterface } from 'claude-code'
 
@@ -48,13 +48,13 @@ export function boxFor(width: number, height: number): { columns: number; rows: 
 
 let cacheDir: Promise<string> | undefined
 
-// The per-user cache folder macOS gives every process, so no other user
-// reads or plants the copies; macOS clears it itself.
+// The per-user temporary folder macOS gives every process, so no other user
+// reads or plants the copies; macOS deletes a file there unused for three days.
 export function cache($: EngineInterface): Promise<string> {
   cacheDir ??= (async () => {
-    const found = await $.process.run(['getconf', 'DARWIN_USER_CACHE_DIR'])
+    const found = await $.process.run(['getconf', 'DARWIN_USER_TEMP_DIR'])
     const base = found.stdout.trim()
-    if (found.exitCode !== 0 || base === '') throw new Error('getconf gave no user cache folder')
+    if (found.exitCode !== 0 || base === '') throw new Error('getconf gave no user temporary folder')
     const dir = `${base.replace(/\/$/, '')}/cc-accounts-images`
     const made = await $.process.run(['mkdir', '-p', dir])
     if (made.exitCode !== 0) throw new Error(`could not make ${dir}: ${made.stderr.trim()}`)
@@ -70,7 +70,10 @@ export function cacheName(dir: string, path: string, mtime: number, suffix: stri
 
 // The transcript redraws often: `make` runs once per file and modification
 // time, a failure too, so a bad file is not retried at every redraw; a
-// changed file is.
+// changed file is. A file rewritten many times adds a key each time, so
+// past MEMO_KEYS the memo starts over rather than grow for the session.
+const MEMO_KEYS = 256
+
 export async function once<T>(
   $: EngineInterface,
   memo: Map<string, Promise<T>>,
@@ -83,6 +86,7 @@ export async function once<T>(
   const key = `${path}\0${mtime}`
   let job = memo.get(key)
   if (job === undefined) {
+    if (memo.size >= MEMO_KEYS) memo.clear()
     job = make(mtime)
     memo.set(key, job)
   }

@@ -2,6 +2,15 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.36.1 (2026-12-08)
+
+- A video's frame timer stops when the video ends or is stopped. It ran on, about twelve times a second, until the session closed.
+- A video stopped while a frame was being swapped in no longer shows that frame in place of its first one.
+- The same file sent in two messages plays in the row you pressed alone, and its other row stays at play.
+- A player that fails on its own (a sound afplay cannot read, a video ffmpeg cannot play) says why in the transcript.
+- Copies of pictures and videos go to your user temporary folder, where macOS deletes a file unused for three days; the cache folder kept them.
+- The memo of prepared files starts over past 256 entries, so a picture rewritten many times in one session cannot grow it without end.
+
 ## 0.36.0 (2026-12-08)
 
 - Videos and sounds Claude sends you play in the transcript on macOS. A video shows its first frame under the tool's row with a play button; pressed, it plays in place at 12 frames a second with its sound, in Ghostty and kitty. A sound gets a play button and plays through afplay. One plays at a time, and a second press stops it. Nothing runs until you press play; a playing video is one ffmpeg process of about 65 MB with two decode threads. Videos need ffmpeg (`brew install ffmpeg`).

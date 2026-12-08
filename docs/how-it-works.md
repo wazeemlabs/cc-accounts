@@ -174,7 +174,7 @@ User MCP servers live in `~/.claude-shared/mcp.json`, in the `{"mcpServers": {..
 | `~/.claude-shared/accounts/tokens/<account>` | The account's long-lived token where there is no Keychain, readable by you alone. On macOS it is a Keychain entry instead. |
 | `~/.claude-shared/accounts/background/<id>` | The background work a conversation ran when its last turn ended, from the plugin's Stop hook. cca removes day-old ones. |
 | `~/.claude-shared/accounts/cache/` | Claude Code's default project entry, per binary. |
-| `$(getconf DARWIN_USER_CACHE_DIR)/cc-accounts-images/` | A PNG copy, at most 1600 pixels a side, of each picture drawn under a tool row that is not a PNG already (`images.tsx`), a video's first frame (`-poster.png`), and the frame a playing video shows (`-playing.rgb`), removed when it stops; macOS clears the folder itself. |
+| `$(getconf DARWIN_USER_TEMP_DIR)/cc-accounts-images/` | A PNG copy, at most 1600 pixels a side, of each picture drawn under a tool row that is not a PNG already (`images.tsx`), a video's first frame (`-poster.png`), and the frame a playing video shows (`-playing.rgb`), removed when it stops; macOS deletes a file there unused for three days. |
 | `~/.claude-shared/mcp.json` | The user MCP servers every session loads. |
 | `~/.claude-shared/accounts/sync-state.json` | Per account, digests of its trust and MCP items as cca last saw them. |
 | Your shell's startup file (`.zshrc`, `.bashrc` or fish's `config.fish`) | A block between `# >>> cc-accounts >>>` and `# <<< cc-accounts <<<`. |

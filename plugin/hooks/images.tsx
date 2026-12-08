@@ -3,7 +3,7 @@
 // the terminal has the kitty graphics protocol (Ghostty, kitty), the path
 // where it does not. macOS only: sips sizes pictures and turns other formats
 // into the PNG file an Image reads; videos and sounds are players.tsx's.
-import type { EngineInterface, On } from 'claude-code'
+import type { EngineInterface, On, RenderElement } from 'claude-code'
 import { boxFor, cache, cacheName, kindOf, mediaPaths, once, type Call } from './media-files'
 import { playerRow } from './players'
 
@@ -29,7 +29,7 @@ async function preparePicture($: EngineInterface, path: string, mtime: number): 
   return { png, width, height, generation: mtime }
 }
 
-async function pictureRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], path: string): Promise<unknown> {
+async function pictureRow($: EngineInterface, e: Parameters<EngineInterface['ui']['resolve']>[0], path: string): Promise<RenderElement | null> {
   const { Image } = $.ui.resolve(e)
   const p = await once($, pictures, path, mtime => preparePicture($, path, mtime))
   if (p === undefined) return null
@@ -41,15 +41,15 @@ async function pictureRow($: EngineInterface, e: Parameters<EngineInterface['ui'
 async function draw(
   $: EngineInterface,
   e: Parameters<EngineInterface['ui']['resolve']>[0],
-  row: unknown,
+  row: RenderElement,
   calls: readonly Call[],
   requestId: string | undefined,
-): Promise<unknown> {
+): Promise<RenderElement> {
   const paths = calls.flatMap(mediaPaths)
   if (paths.length === 0) return row
   const { Box, Text } = $.ui.resolve(e)
   const cwd = await $.session.cwd()
-  const items = []
+  const items: (RenderElement | null)[] = []
   for (const path of paths) {
     const absolute = path.startsWith('/') ? path : `${cwd}/${path}`
     const kind = kindOf(absolute)
