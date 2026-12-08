@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.36.0 (2026-12-08)
+
+- Videos and sounds Claude sends you play in the transcript on macOS. A video shows its first frame under the tool's row with a play button; pressed, it plays in place at 12 frames a second with its sound, in Ghostty and kitty. A sound gets a play button and plays through afplay. One plays at a time, and a second press stops it. Nothing runs until you press play; a playing video is one ffmpeg process of about 65 MB with two decode threads. Videos need ffmpeg (`brew install ffmpeg`).
+
 ## 0.35.0 (2026-12-08)
 
 - On macOS, the pictures Claude reads (`Read`) or sends you (`SendUserFile`) are drawn in the transcript under the tool's row, as real pixels in Ghostty and kitty and as their path elsewhere. JPEG, HEIC, WebP and other formats are turned into a PNG copy in your user cache folder, at most 1600 pixels a side; each picture keeps its shape within 80 columns by 28 rows.
