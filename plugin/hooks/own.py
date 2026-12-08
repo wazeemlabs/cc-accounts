@@ -12,7 +12,8 @@ conversation on an account it rewrites those rows to the account's login,
 read from its config (`oauthAccount`). The conversation keeps its id, which
 the account, model and task records and the editor's tab are keyed by.
 
-Only the rows' account and organization change; every other row is copied
+Only between accounts of one organization: a conversation of another is left
+as it is, and Claude Code asks. Only the rows' account changes; every other row is copied
 byte for byte, through the same rewrite as the prune and under its lock. A
 transcript already owned by the account is not touched. An account with no
 login in its config (signed out, or a long-lived token alone) leaves the
@@ -47,17 +48,19 @@ def login(config):
 
 
 def owned(line, ids):
-    """The row `line` given to `ids`, or None when it is not an owner row of
-    another login."""
+    """The row `line` given to the account in `ids`, or None when it is not an
+    owner row of another account in the same organization. A conversation of
+    another organization is never given away: an organization's policy can bar
+    its conversations from leaving it, and Claude Code's prompt is that check."""
     try:
         data = json.loads(line)
     except ValueError:
         return None
     if not isinstance(data, dict) or data.get('type') != OWNER:
         return None
-    if (data.get('accountUuid'), data.get('organizationUuid')) == ids:
+    if data.get('organizationUuid') != ids[1] or data.get('accountUuid') == ids[0]:
         return None
-    data['accountUuid'], data['organizationUuid'] = ids
+    data['accountUuid'] = ids[0]
     return (json.dumps(data, separators=(',', ':')) + '\n').encode()
 
 

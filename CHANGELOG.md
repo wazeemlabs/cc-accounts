@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.33.1 (2026-12-08)
+
+- A conversation is given only to another account of the organization it started in. 0.33.0 also rewrote the organization, so a conversation could leave an organization whose policy keeps its conversations inside it. A move between organizations now stops at Claude Code's own prompt, as it did before 0.33.0.
+
 ## 0.33.0 (2026-12-08)
 
 - A conversation moved to another account goes on there. Claude Code 2.1.337 records the account a conversation started on, and a terminal or editor session resumed on another account stopped at "This session belongs to another account", asking to change login or copy the conversation, so every `/account` switch and every automatic move ended at that prompt. cca now gives the conversation to the account it starts on before it resumes it (`plugin/hooks/own.py`). It rewrites only those rows, under the prune's lock, and the conversation keeps its id.

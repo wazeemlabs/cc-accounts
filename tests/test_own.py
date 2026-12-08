@@ -73,10 +73,11 @@ class Own(unittest.TestCase):
         after = os.stat(self.path)
         self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
 
-    def test_another_organization_counts_as_another_owner(self):
-        self.path.write_text(line(owner({**NEW, 'organizationUuid': 'other-org'})))
+    def test_a_conversation_of_another_organization_is_never_given_away(self):
+        theirs = owner({'accountUuid': 'old-account', 'organizationUuid': 'other-org'})
+        self.path.write_text(line(theirs))
         self.run_own()
-        self.assertEqual(json.loads(self.path.read_text()), owner(NEW))
+        self.assertEqual(json.loads(self.path.read_text()), theirs)
 
     def test_an_account_with_no_login_leaves_the_transcript_alone(self):
         for config in ({}, {'oauthAccount': {'emailAddress': 'x@example.com'}}, None):
