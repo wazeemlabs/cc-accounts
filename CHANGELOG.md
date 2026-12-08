@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.40.0 (2026-12-09)
+
+- A session moved or reopened on another account no longer waits at a startup dialog that account never showed. Claude in Chrome's onboarding held a session reopened after a move for nine minutes until Enter was pressed. cca-sync now gives the starting account every startup dialog answered on any account (`hasCompletedOnboarding`, `hasCompletedClaudeInChromeOnboarding`, `managedSettingsNoticeSeenOrg` and the others in `ANSWERED`), as it gives folder trust: only added, and an account's own answer is never replaced. `CCA_TRUST_SYNC=off` stops it with trust.
+
 ## 0.39.1 (2026-12-09)
 
 - No restart for a compaction that already happened. 0.39.0 upgraded a session's transcript record from the file's end alone and wrote that it held no compaction, so the next prune rewrite, or a row Claude Code removed, made the old compaction look new and restarted the session for nothing. A record now notes the last compaction only when it knows it (`''` for none); the null 0.39.0 wrote counts as unknown. A compaction written past the last look counts at once, also with a record from before 0.39.0.

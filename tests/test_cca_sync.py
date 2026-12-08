@@ -198,6 +198,61 @@ class Trust(Accounts):
         self.assertEqual((self.read(self.b)['projects'], self.shared()), ({}, {'fetch': FETCH}))
 
 
+class Answered(Accounts):
+    """A startup dialog a person answered once on one account (Claude in
+    Chrome's onboarding stopped a reopened session for nine minutes on
+    9 Dec 2026, on the account it moved to) counts as answered on all."""
+
+    def test_a_startup_dialog_answered_on_one_account_is_answered_on_the_target(self):
+        self.write(self.home)
+        self.write(self.a, hasCompletedClaudeInChromeOnboarding=True, managedSettingsNoticeSeenOrg='org-1')
+        self.write(self.b, numStartups=3)
+        report, err = self.sync(self.b)
+        config = self.read(self.b)
+        self.assertIs(config['hasCompletedClaudeInChromeOnboarding'], True)
+        self.assertEqual(config['managedSettingsNoticeSeenOrg'], 'org-1')
+        self.assertEqual(config['numStartups'], 3)
+        self.assertEqual(report['answered'], ['hasCompletedClaudeInChromeOnboarding', 'managedSettingsNoticeSeenOrg'])
+        self.assertIn('startup dialogs another account answered: hasCompletedClaudeInChromeOnboarding, '
+                      'managedSettingsNoticeSeenOrg', err)
+        self.assertNotIn('MCP servers', err)
+
+    def test_an_answer_is_never_taken_away(self):
+        self.write(self.home)
+        self.write(self.a, hasCompletedClaudeInChromeOnboarding=True)
+        self.write(self.b)
+        self.sync(self.b)
+        self.write(self.a)
+        self.sync(self.b)
+        self.assertIs(self.read(self.b)['hasCompletedClaudeInChromeOnboarding'], True)
+
+    def test_the_target_keeps_its_own_answer(self):
+        self.write(self.home)
+        self.write(self.a, managedSettingsNoticeSeenOrg='org-1')
+        self.write(self.b, managedSettingsNoticeSeenOrg='org-2')
+        report, _ = self.sync(self.b)
+        self.assertEqual(self.read(self.b)['managedSettingsNoticeSeenOrg'], 'org-2')
+        self.assertEqual(report['answered'], [])
+
+    def test_only_answered_dialogs_travel(self):
+        self.write(self.home)
+        self.write(self.a, hasCompletedClaudeInChromeOnboarding=False, voiceFooterHintSeenCount=3,
+                   lastReleaseNotesSeen='2.1.339')
+        self.write(self.b)
+        report, _ = self.sync(self.b)
+        config = self.read(self.b)
+        for key in ('hasCompletedClaudeInChromeOnboarding', 'voiceFooterHintSeenCount', 'lastReleaseNotesSeen'):
+            self.assertNotIn(key, config)
+        self.assertEqual(report['answered'], [])
+
+    def test_trust_off_leaves_answers_alone(self):
+        self.write(self.home)
+        self.write(self.a, hasCompletedClaudeInChromeOnboarding=True)
+        self.write(self.b)
+        self.sync(self.b, trust=False)
+        self.assertNotIn('hasCompletedClaudeInChromeOnboarding', self.read(self.b))
+
+
 class UserServers(Accounts):
     def test_moves_the_user_servers_into_the_shared_file(self):
         self.write(self.home, mcpServers={'fetch': FETCH})

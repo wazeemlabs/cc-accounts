@@ -13,6 +13,10 @@ accounts (CONFIG...):
     or remove a server, edit the file.
   - folder trust, projects[<path>].hasTrustDialogAccepted: the union of all
     accounts. Trust is only added, never taken away.
+  - startup dialogs answered once (ANSWERED): one answered on any account
+    is answered on all, so a session moved or reopened on another account
+    starts without waiting for a key. Like trust, an answer is only added,
+    and an account's own answer is never replaced.
   - per-project MCP settings: the local servers
     (projects[<path>].mcpServers[<name>]) and the answers given to a
     project's .mcp.json servers (projects[<path>].enabledMcpjsonServers and
@@ -56,6 +60,20 @@ LITERAL_VALUES = {b'[]': [], b'{}': {}, b'!0': True, b'!1': False}
 LOCK_WAIT_S = 3.0
 TRUST = 'hasTrustDialogAccepted'
 APPROVALS = ('enabledMcpjsonServers', 'disabledMcpjsonServers')
+# Top-level fields of .claude.json that record a startup dialog or notice a
+# person answered once, read from the accounts' own configs (9 Dec 2026). A
+# session cca starts on an account that lacks one stops at that dialog until a
+# key is pressed: Claude in Chrome's onboarding held a session reopened after a
+# move for nine minutes. Counters and version marks (hint counts,
+# lastReleaseNotesSeen) block nothing and are left to each account.
+ANSWERED = (
+    'hasCompletedOnboarding',
+    'hasCompletedClaudeInChromeOnboarding',
+    'managedSettingsNoticeSeenOrg',
+    'hasSeenAutoDefaultNotice',
+    'hasSeenAutoModeOutsideReadPrompt',
+    'remoteDialogSeen',
+)
 
 
 def warn(message):
@@ -135,14 +153,24 @@ def earlier_defaults():
 # --- the shared items of a config ------------------------------------------
 # A config's shared items are a flat map from a key, the path to the value
 # (a tuple), to the value: ('mcpServers', name), ('projects', folder, TRUST),
-# ('projects', folder, 'mcpServers', name), ('projects', folder, <approvals>).
+# ('projects', folder, 'mcpServers', name), ('projects', folder, <approvals>),
+# ('answered', field).
 
 def is_trust(key):
     return len(key) == 3 and key[2] == TRUST
 
 
+def is_answered(key):
+    return key[0] == 'answered'
+
+
+def is_kept(key):
+    """Only ever added: trust and answered dialogs are never taken away."""
+    return is_trust(key) or is_answered(key)
+
+
 def is_user(key):
-    return len(key) == 2
+    return key[0] == 'mcpServers'
 
 
 def dict_at(parent, name):
@@ -154,6 +182,9 @@ def items(config):
     """Every shared item of a parsed config. An untrusted folder and an empty
     approvals list hold no item."""
     found = {('mcpServers', name): server for name, server in dict_at(config, 'mcpServers').items()}
+    for field in ANSWERED:
+        if config.get(field):
+            found[('answered', field)] = config[field]
     for folder, entry in dict_at(config, 'projects').items():
         if not isinstance(entry, dict):
             continue
@@ -168,7 +199,7 @@ def items(config):
 
 
 def label(key):
-    if len(key) == 2:
+    if is_answered(key) or is_user(key):
         return key[1]
     if len(key) == 4:
         return f'{key[3]} in {key[1]}'
@@ -193,7 +224,7 @@ def absorb(shared, current, base):
             shared[key] = value
     for name in base or {}:
         key = tuple(json.loads(name))
-        if key not in current and not is_trust(key):
+        if key not in current and not is_kept(key):
             shared.pop(key, None)
 
 
@@ -219,6 +250,9 @@ def place(config, key, value, defaults):
     """Sets key to value in config; False when the folder has no entry and
     there is no default entry to make one from."""
     value = copy.deepcopy(value)
+    if is_answered(key):
+        config[key[1]] = value
+        return True
     if key[0] == 'mcpServers':
         config['mcpServers'] = {**dict_at(config, 'mcpServers'), key[1]: value}
         return True
@@ -236,7 +270,7 @@ def place(config, key, value, defaults):
 
 
 def drop(config, key):
-    """Removes an item config holds. Trust is never removed."""
+    """Removes an item config holds. Trust and answers are never removed."""
     if key[0] == 'mcpServers':
         del config['mcpServers'][key[1]]
     elif len(key) == 4:
@@ -251,14 +285,14 @@ def conform(config, shared, wanted, defaults):
     have = {key: value for key, value in items(config).items() if wanted(key)}
     changes = {}
     for key in sorted(have.keys() - shared.keys()):
-        if not is_trust(key):
+        if not is_kept(key):
             drop(config, key)
             changes[key] = 'removed'
     for key in sorted(shared):
         if key not in have:
             if place(config, key, shared[key], defaults):
                 changes[key] = 'added'
-        elif have[key] != shared[key]:
+        elif have[key] != shared[key] and not is_answered(key):  # an account's own answer stands
             place(config, key, shared[key], defaults)
             changes[key] = 'changed'
     return changes
@@ -403,14 +437,17 @@ def sighting(state, path, current, wanted):
 
 
 def report(changes, moved, servers_path):
-    by = {kind: sorted({label(key) for key, change in changes.items() if change == kind and not is_trust(key)})
+    by = {kind: sorted({label(key) for key, change in changes.items() if change == kind and not is_kept(key)})
           for kind in ('added', 'changed', 'removed')}
     by['trusted'] = sorted(key[1] for key in changes if is_trust(key))
+    by['answered'] = sorted(key[1] for key in changes if is_answered(key))
     by['moved'] = sorted(set(moved))
     if by['moved']:
         warn(f'MCP servers moved to {servers_path}, which every account loads: {", ".join(by["moved"])}')
     if by['trusted']:
         warn(f'trusted {len(by["trusted"])} folder(s) another account trusts: {", ".join(by["trusted"])}')
+    if by['answered']:
+        warn(f'startup dialogs another account answered: {", ".join(by["answered"])}')
     parts = [f'{kind} {", ".join(by[kind])}' for kind in ('added', 'changed', 'removed') if by[kind]]
     if parts:
         warn(f'MCP servers from the other accounts: {"; ".join(parts)}')
@@ -423,7 +460,7 @@ def sync(home, target, configs, defaults, state_path, servers_path, trust=True, 
     'changed', 'removed'}), or None when it could not (target missing,
     unreadable or locked)."""
     def synced(key):  # what home's shared copy carries
-        return False if is_user(key) else trust if is_trust(key) else mcp
+        return False if is_user(key) else trust if is_kept(key) else mcp
 
     if not os.path.exists(target) or not os.path.exists(home):
         return None

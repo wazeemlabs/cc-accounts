@@ -359,7 +359,8 @@ starts_session() {
 # Before a session starts, move the user MCP servers its account holds into
 # MCP_FILE and give it the folder trust and per-project MCP settings the
 # other accounts have (libexec/cca-sync), so every account loads the same
-# tools. CCA_TRUST_SYNC=off and CCA_MCP_SYNC=off turn each off; MCP_FILE is
+# tools and no startup dialog another account answered stops a session.
+# CCA_TRUST_SYNC=off and CCA_MCP_SYNC=off turn each off; MCP_FILE is
 # loaded either way. A failure is reported, not fatal.
 sync_account() {
   local bin="$1" account="$2" name dir configs=() kinds=()
@@ -372,7 +373,7 @@ sync_account() {
   "$LIBEXEC/cca-sync" --binary "$bin" --home "$(config_of "$HOME_DIR")" \
     --target "$(config_of "$(dir_of "$account")")" --state "$ROOT/sync-state.json" --servers "$MCP_FILE" \
     ${kinds[@]+"${kinds[@]}"} "${configs[@]}" \
-    || echo "cca: trust and MCP servers were not synced to $account" >&2
+    || echo "cca: trust, answered dialogs and MCP servers were not synced to $account" >&2
 }
 
 # Start the shared MCP servers (MCP_START) if there is a start command. A
