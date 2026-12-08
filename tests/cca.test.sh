@@ -721,4 +721,34 @@ for _ in $(seq 1 20); do "$CCA" spend claude-opus-5-5 1 0 0 0 --project /work --
 check "spend calls running at once all count" "20" \
   "$(spend_record 1 /work | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["usage"]["claude-opus-5-5"]["input_tokens"])')"
 
+# Claude Code stops a conversation resumed on another login than the one in
+# its session-owner rows, so cca gives it to the account it starts on.
+owned_setup() {
+  setup
+  printf '{"oauthAccount":{"emailAddress":"two@example.com","accountUuid":"two-id","organizationUuid":"org"}}' \
+    > "$HOME/.claude-two/.claude.json"
+  mkdir -p "$HOME/.claude-shared/projects/-work"
+  TRANSCRIPT="$HOME/.claude-shared/projects/-work/$ID.jsonl"
+  printf '{"type":"session-owner","accountUuid":"one-id","organizationUuid":"org","via":"login","sessionId":"%s"}\n' \
+    "$ID" > "$TRANSCRIPT"
+}
+owner_of() { python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["accountUuid"])' "$TRANSCRIPT"; }
+
+owned_setup
+"$CCA" 2 --resume "$ID"
+check "a conversation resumed in a terminal is given to the account it starts on" "two-id" "$(owner_of)"
+
+owned_setup
+FAKE_SWITCH="2 $ID" "$CCA" 1 2>/dev/null
+check "a conversation /account moves in a terminal is given to the account it reopens on" "two-id" "$(owner_of)"
+
+owned_setup
+echo 2 > "$CCA_ROOT/by-session/$ID"
+"$CCA" "$CCA_CLAUDE" --resume "$ID"
+check "a conversation the editor resumes is given to the account it starts on" "two-id" "$(owner_of)"
+
+owned_setup
+"$CCA" 1 --resume "$ID"
+check "an account with no login in its config leaves the owner as it is" "one-id" "$(owner_of)"
+
 finish

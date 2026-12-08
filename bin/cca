@@ -200,6 +200,22 @@ resume_id() {
   return 0
 }
 
+# Gives the conversation these args resume to account $1 before it starts
+# there (plugin/hooks/own.py): Claude Code stops a conversation resumed on
+# another login than the one it started on, and every move between accounts
+# is such a resume. A failure is reported and the session still starts;
+# Claude Code then asks whether to change login or copy the conversation.
+own() {
+  local account="$1"; shift
+  [[ -n "$account" ]] || return 0
+  local id; id="$(resume_id "$@")"
+  [[ -n "$id" ]] || return 0
+  mkdir -p "$ROOT"
+  python3 -I "$HERE/plugin/hooks/own.py" --projects "$SHARED/projects" --lock "$ROOT/prune.lock" \
+    --config "$(config_of "$(dir_of "$account")")" --session "$id" > /dev/null \
+    || echo "cca: could not give conversation $id to account $account; Claude Code may ask to change login or copy it" >&2
+}
+
 # Sets REMEMBERED to these args with, for a run that reopens a conversation,
 # the model and effort it last ran on in front (models/<id>, which the plugin
 # writes at each turn's end), each only where the args name none. A model
@@ -390,6 +406,7 @@ launch() {
       start_mcp
       if [[ -f "$MCP_FILE" ]]; then load=("--mcp-config=$MCP_FILE"); fi
     fi
+    own "$account" ${args[@]+"${args[@]}"}
     "$bin" ${load[@]+"${load[@]}"} ${args[@]+"${args[@]}"} || status=$?
     [[ -s "$switch" ]] || return "$status"
     # Line one names the account and conversation; the rest, when there is
@@ -542,6 +559,7 @@ case "${1:-}" in
     fi
     name="$(choose "$@")"
     apply "$name"
+    own "$name" "$@"
     remember "$@"
     set -- ${REMEMBERED[@]+"${REMEMBERED[@]}"}
     # The editor starts a session with an option first and never with a

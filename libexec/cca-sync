@@ -32,7 +32,8 @@ is skipped and the next start tries again.
 
 A folder the account has never opened gets Claude Code's default project
 entry, read from the binary (Claude Code reads an entry as written, without
-filling in defaults) and cached per binary.
+filling in defaults) and cached per binary. A binary with no entry to read
+(2.1.339 on) takes the newest one cached from an earlier binary.
 """
 import argparse
 import contextlib
@@ -88,7 +89,11 @@ def parse_defaults(blob):
 
 
 def project_defaults(binary):
-    """parse_defaults of the binary, cached by the binary's real path and size."""
+    """parse_defaults of the binary, cached by the binary's real path and size.
+
+    From 2.1.339 Claude Code's binary holds its code compiled, with no entry to
+    read, so a binary without one takes the newest entry read from an earlier
+    binary: it was the same in every release from 2.1.304 to 2.1.337."""
     real = os.path.realpath(binary)
     key = re.sub(r'[^A-Za-z0-9.]', '_', f'{os.path.basename(real)}-{os.path.getsize(real)}')
     cached = os.path.join(CACHE, f'project-defaults-{key}.json')
@@ -98,12 +103,33 @@ def project_defaults(binary):
     with open(real, 'rb') as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as blob:
         entry = parse_defaults(blob)
     if entry is None:
-        warn(f'no default project entry found in {real}; folders an account never opened get nothing synced')
-        return None
+        entry = earlier_defaults()
+        if entry is None:
+            warn(f'no default project entry found in {real}; folders an account never opened get nothing synced')
+            return None
+        warn(f'{real} holds no default project entry to read; using the one read from an earlier Claude Code')
     os.makedirs(CACHE, exist_ok=True)
     with open(cached, 'w') as f:
         json.dump(entry, f)
     return entry
+
+
+def earlier_defaults():
+    """The newest default project entry cached from an earlier binary, or None."""
+    try:
+        names = [name for name in os.listdir(CACHE) if name.startswith('project-defaults-') and name.endswith('.json')]
+    except FileNotFoundError:
+        return None
+    for name in sorted(names, key=lambda name: os.path.getmtime(os.path.join(CACHE, name)), reverse=True):
+        try:
+            with open(os.path.join(CACHE, name)) as f:
+                entry = json.load(f)
+        except (OSError, ValueError) as error:
+            warn(f'skipped the cached default project entry {name}: {error}')
+            continue
+        if isinstance(entry, dict) and entry.get(TRUST) is False:
+            return entry
+    return None
 
 
 # --- the shared items of a config ------------------------------------------

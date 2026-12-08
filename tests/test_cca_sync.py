@@ -39,11 +39,44 @@ class Defaults(unittest.TestCase):
         self.assertIsNone(cca_sync.parse_defaults(b'no entry here'))
         self.assertIsNone(cca_sync.parse_defaults(b'{allowedTools:[],mcpServers:{' + b' ' * 3000))
 
+    def test_a_binary_with_no_entry_takes_the_newest_one_read_from_an_earlier_binary(self):
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(cca_sync, 'CACHE', cache):
+            older = {'allowedTools': [], 'hasTrustDialogAccepted': False, 'old': True}
+            newer = {'allowedTools': [], 'hasTrustDialogAccepted': False}
+            for name, entry, when in (('old', older, 1), ('new', newer, 2), ('broken', None, 3)):
+                path = os.path.join(cache, f'project-defaults-{name}.json')
+                with open(path, 'w') as f:
+                    f.write('{' if entry is None else json.dumps(entry))
+                os.utime(path, (when, when))
+            binary = os.path.join(cache, 'compiled-claude')
+            with open(binary, 'wb') as f:
+                f.write(b'no readable code here')
+            with redirect_stderr(StringIO()) as err:
+                self.assertEqual(cca_sync.project_defaults(binary), newer)
+            self.assertIn('earlier Claude Code', err.getvalue())
+            # Kept under the binary's own key, so the next start reads it at once.
+            with redirect_stderr(StringIO()) as err:
+                self.assertEqual(cca_sync.project_defaults(binary), newer)
+            self.assertEqual(err.getvalue(), '')
+
+    def test_a_binary_with_no_entry_and_nothing_cached_syncs_no_new_folders(self):
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(cca_sync, 'CACHE', cache):
+            binary = os.path.join(cache, 'compiled-claude')
+            with open(binary, 'wb') as f:
+                f.write(b'no readable code here')
+            with redirect_stderr(StringIO()) as err:
+                self.assertIsNone(cca_sync.project_defaults(binary))
+            self.assertIn('nothing synced', err.getvalue())
+
     def test_the_installed_claude_still_has_the_shape(self):
         binary = os.path.expanduser('~/.local/bin/claude')
         if not os.path.exists(binary):
             self.skipTest('no installed claude')
         with tempfile.TemporaryDirectory() as cache, mock.patch.object(cca_sync, 'CACHE', cache):
+            with open(os.path.realpath(binary), 'rb') as f:
+                if cca_sync.parse_defaults(f.read()) is None:
+                    self.skipTest('the installed Claude Code holds no readable entry (2.1.339 on); '
+                                  'cca-sync uses the one cached from an earlier binary')
             entry = cca_sync.project_defaults(binary)
             self.assertIsNotNone(entry, 'Claude Code changed its default project entry; cca-sync needs a look')
             self.assertIs(entry['hasTrustDialogAccepted'], False)

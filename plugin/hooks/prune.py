@@ -262,37 +262,49 @@ def prune(path, now=None):
         saving = sum(rows[index].length for index in drop) + sum(rows[index].length - len(line) for index, line in lines.items())
         if saving < (MIN_IDLE_SAVING if idle else MIN_SAVING):
             return Outcome(idle, None, idle_at)
-        temp = f'{path}.cca-prune-{os.getpid()}.tmp'
-        try:
-            with open(temp, 'wb') as out:
-                source.seek(0)
-                for index, row in enumerate(rows):
-                    line = source.read(row.length)
-                    if len(line) != row.length or not line.endswith(b'\n'):
-                        raise Changed('a row it scanned is not there any more')
-                    if index not in drop:
-                        out.write(lines.get(index, line))
-                # Rows appended since the scan, and a row it found half written.
-                copied = copy_tail(source, out, whole)
-                out.flush()
-                os.fsync(out.fileno())
-            os.chmod(temp, os.stat(path).st_mode & 0o7777)
-            unchanged(path, source, whole, read, copied)
-            os.replace(temp, path)
-        except Changed as change:
-            os.remove(temp)
-            print(f'{path}: left as it is, since {change} while it was being pruned', flush=True)
+        if not rewrite(path, source, rows, whole, read, drop, lines, 'pruned'):
             # Not idle as far as the state goes: the next run looks at it again.
             return Outcome(False, None)
-        except BaseException:
-            if os.path.exists(temp):
-                os.remove(temp)
-            raise
-        # Claude Code opens the file for each row it appends: one that opened
-        # it before the replace wrote into the old file, still open here.
-        with open(path, 'ab') as out:
-            copy_tail(source, out, copied)
     return Outcome(idle, (size, os.stat(path).st_size), idle_at)
+
+
+def rewrite(path, source, rows, whole, read, drop, lines, doing):
+    """Writes the transcript at `path`, open as `source` and scanned as `rows`
+    up to `whole` (with `read`, its samples), without the rows in `drop` and
+    with the rows in `lines` replaced; rows appended meanwhile are carried
+    over. False, with the file left as it is, when another writer changed it
+    while it was being `doing` (pruned, given its new owner). The caller holds
+    the prune lock, so no other cc-accounts rewrite runs at once."""
+    temp = f'{path}.cca-rewrite-{os.getpid()}.tmp'
+    try:
+        with open(temp, 'wb') as out:
+            source.seek(0)
+            for index, row in enumerate(rows):
+                line = source.read(row.length)
+                if len(line) != row.length or not line.endswith(b'\n'):
+                    raise Changed('a row it scanned is not there any more')
+                if index not in drop:
+                    out.write(lines.get(index, line))
+            # Rows appended since the scan, and a row it found half written.
+            copied = copy_tail(source, out, whole)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temp, os.stat(path).st_mode & 0o7777)
+        unchanged(path, source, whole, read, copied)
+        os.replace(temp, path)
+    except Changed as change:
+        os.remove(temp)
+        print(f'{path}: left as it is, since {change} while it was being {doing}', flush=True)
+        return False
+    except BaseException:
+        if os.path.exists(temp):
+            os.remove(temp)
+        raise
+    # Claude Code opens the file for each row it appends: one that opened
+    # it before the replace wrote into the old file, still open here.
+    with open(path, 'ab') as out:
+        copy_tail(source, out, copied)
+    return True
 
 
 def transcripts(projects, session):

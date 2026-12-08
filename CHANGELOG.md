@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.33.0 (2026-12-08)
+
+- A conversation moved to another account goes on there. Claude Code 2.1.337 records the account a conversation started on, and a terminal or editor session resumed on another account stopped at "This session belongs to another account", asking to change login or copy the conversation, so every `/account` switch and every automatic move ended at that prompt. cca now gives the conversation to the account it starts on before it resumes it (`plugin/hooks/own.py`). It rewrites only those rows, under the prune's lock, and the conversation keeps its id.
+- New folders get trust and MCP settings synced again on Claude Code 2.1.339, which holds its code compiled with no default project entry to read. cca uses the entry read from an earlier Claude Code instead of warning at every start.
+- cca runs `~/.claude-shared/mcp-start`, when it is executable, before a session loads the shared MCP file, so servers the file names by URL can be started on demand and shared by every session. A failure is reported and the session still starts.
+
 ## 0.32.0 (2026-12-05)
 
 - A pruned conversation keeps the stretch between its last two compactions, and drops only what came before the compaction before last. The summary Claude Code writes when it compacts tells the session to read the transcript for exact code, errors and output, and the prune deleted that stretch as soon as the summary was written, so the pointer led nowhere. A conversation compacted once now keeps its whole history; images and the request log are pruned as before, and the request log is still cut at the last compaction. Rewinding now reaches back to the compaction before last. Transcripts pruned before this cannot get their rows back.
