@@ -10,7 +10,11 @@
 // reach a session whose plugin was reloaded, which loses its timer. The waker
 // takes the record by removing it, which only one remover can do, so a
 // session is woken once: by $.prompt.submit when it is the waker, else by
-// $.session.send. The record of a session that has ended is removed.
+// $.session.send. The record of a session that is not running stays: one
+// moving to another account is out of the session list while it relaunches,
+// and a removed record left it parked with nothing to wake it. Reopened, a
+// session finds its record and checks again (register.ts); cca removes
+// records older than RECORD_DAYS.
 import type { EngineInterface } from 'claude-code'
 import { currentPlan, over, readBudgetsInForce, type Plan, type ProjectBudget } from './budgets'
 import { describeError, run, writeAtomic, type Context } from './context'
@@ -102,11 +106,8 @@ export async function wakeParked($: EngineInterface, ctx: Context, now: number):
       // Taken by another waker since the listing.
       continue
     }
-    if (sessionId !== me && !running.has(sessionId)) {
-      // Ended, unless a running session's entry could not be read just now.
-      if (!list.unread) await take($, file)
-      continue
-    }
+    // Not running, or moving between processes: its next process wakes it.
+    if (sessionId !== me && !running.has(sessionId)) continue
     const folder = folderOf(text)
     if (folder === undefined) {
       if (await take($, file)) $.ui.log(`cc-accounts: ${file} is not a parked session's record; it was removed.`)

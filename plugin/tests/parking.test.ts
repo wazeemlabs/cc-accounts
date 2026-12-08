@@ -173,14 +173,14 @@ describe('a parked session is woken once its project is within its budget again'
     expect(w.submitted).toEqual([wakeText('/work')])
   })
 
-  test('the record of a session that has ended is removed, and nothing is sent', async ($, on) => {
+  test('a session that is not running, or is relaunching for a move, keeps its record and is sent nothing', async ($, on) => {
     const w = world(on, SUPERVISED)
     parkedElsewhere(w, 100)
     w.running.delete('600')
     await $.session.start(START)
     await turn($, w, [])
     expect(w.sent).toEqual([])
-    expect(w.files.has(parkedFile(ROOT, 's-600'))).toBe(false)
+    expect(w.files.has(parkedFile(ROOT, 's-600'))).toBe(true)
   })
 
   test("a running session cca did not record is no ended one: its record stays for it", async ($, on) => {

@@ -133,6 +133,17 @@ class Compaction(Transcript):
         prune.prune(str(self.path))
         self.assertEqual(self.kinds(), ['b', 'c1', 'd', 'c2', 'f'])
 
+    def test_every_message_of_a_preserved_segment_stays_not_only_its_head_and_tail(self):
+        # Claude Code 2.1.339's metadata: the segment names its head, anchor
+        # and tail, and preservedMessages.allUuids lists every message in it.
+        segment = {'preservedSegment': {'headUuid': 'h', 'anchorUuid': 'c2', 'tailUuid': 't'},
+                   'preservedMessages': {'anchorUuid': 'c2', 'uuids': ['h', 't'], 'allUuids': ['h', 'm', 't']}}
+        last = {**boundary('c2'), 'compactMetadata': {'trigger': 'auto', **segment}}
+        self.write([message('u0', None, text=BIG), message('h', 'u0'), message('m', 'h'), message('t', 'm'),
+                    boundary('c1'), message('d', 'c1'), last, message('n', 't')])
+        prune.prune(str(self.path))
+        self.assertEqual(self.kinds(), ['h', 'm', 't', 'c1', 'd', 'c2', 'n'])
+
     def test_a_row_after_the_compaction_keeps_the_rows_it_names_as_its_parent(self):
         self.write([message('a', None), message('b', 'a'), message('c', 'b', text=BIG),
                     *compactions('k'), message('late', 'b')])

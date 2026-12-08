@@ -404,9 +404,10 @@ launch() {
   remember "$@"
   local args=(${REMEMBERED[@]+"${REMEMBERED[@]}"}) first=("$@")
   # by-session: each conversation's account. artifacts: what it published.
-  # models: the model and effort it last ran on.
+  # models: the model and effort it last ran on. parked: a session refused
+  # for its budget, kept until it runs again (plugin/hooks/parking.ts).
   local kept
-  for kept in by-session artifacts models; do
+  for kept in by-session artifacts models parked; do
     if [[ -d "$ROOT/$kept" ]]; then
       find "$ROOT/$kept" -type f -mtime +"$RECORD_DAYS" -delete
     fi
