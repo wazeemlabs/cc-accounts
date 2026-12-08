@@ -29,7 +29,62 @@ class Since(Transcript):
 
     def pruned(self, done):
         self.assertEqual(done.returncode, 0, done.stderr)
-        return [line.split(':')[0] for line in done.stdout.splitlines()]
+        return [line.split(':')[0] for line in done.stdout.splitlines() if not line.startswith('compacted: ')]
+
+    def compacted(self, done):
+        """The conversations the look says were surely compacted since the last."""
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return [line.removeprefix('compacted: ') for line in done.stdout.splitlines() if line.startswith('compacted: ')]
+
+    # The session restarts after each compaction of its conversation to free
+    # its memory (refresh.ts), told of it by these lines.
+    def test_a_compaction_since_the_last_look_is_told_once(self):
+        self.write([message('a', None)])
+        self.assertEqual(self.compacted(self.since()), [])
+        self.append([boundary('k'), message('b', 'k')])
+        self.assertEqual(self.compacted(self.since()), [str(self.path)])
+        self.assertEqual(self.compacted(self.since()), [])
+
+    def test_a_first_look_tells_no_compaction_it_cannot_date(self):
+        self.write([message('a', None), boundary('k'), message('b', 'k')])
+        self.assertEqual(self.compacted(self.since()), [])
+
+    def test_claude_codes_own_compaction_writing_a_new_file_is_told(self):
+        self.write([message('a', None), boundary('k0'), message('b', 'k0')])
+        self.since()
+        other = self.write([boundary('k0'), message('b', 'k0'), boundary('k'), message('c', 'k')], self.folder / 'new.tmp')
+        os.replace(other, self.path)
+        self.assertEqual(self.compacted(self.since()), [str(self.path)])
+
+    def test_a_file_read_whole_again_with_only_the_boundary_already_seen_tells_none(self):
+        self.write([message('a', None), boundary('k0'), message('b', 'k0')])
+        self.since()
+        other = self.write([boundary('k0'), message('b', 'k0'), message('c', 'b')], self.folder / 'new.tmp')
+        os.replace(other, self.path)
+        self.assertEqual(self.compacted(self.since()), [])
+
+    def test_a_prunes_own_rewrite_keeps_the_boundary_it_saw(self):
+        self.write([message('a', None, text=BIG), boundary('k0')])
+        self.since()
+        self.append([boundary('k'), message('b', 'k')])
+        done = self.since()
+        self.assertEqual((self.pruned(done), self.compacted(done)), ([str(self.path)], [str(self.path)]))
+        self.since('--all')
+        self.assertEqual(self.compacted(self.since()), [])
+
+    def test_a_tail_from_before_boundaries_were_kept_tells_none_then_counts(self):
+        self.write([message('a', None)])
+        self.tails.write_text(json.dumps({str(self.path): [self.path.stat().st_ino, 0]}))
+        self.append([boundary('k')])
+        self.assertEqual(self.compacted(self.since()), [])
+        self.append([boundary('k3')])
+        self.assertEqual(self.compacted(self.since()), [str(self.path)])
+
+    def test_a_subagents_compaction_is_not_told(self):
+        self.write([message('a', None)])
+        self.since()
+        self.append([boundary('side', side=True)])
+        self.assertEqual(self.compacted(self.since()), [])
 
     def test_a_transcript_never_seen_is_looked_at_whole(self):
         self.write([message('a', None, text=BIG), *compactions('k'), message('b', 'k')])
@@ -131,7 +186,8 @@ class Since(Transcript):
         done = self.since()
         self.assertEqual(self.pruned(done), [str(self.path)])
         self.assertIn('is not a tails file', done.stderr)
-        self.assertEqual(list(json.loads(self.tails.read_text())), [])
+        # The rewritten file is read whole at the next look; its last boundary is kept.
+        self.assertEqual(json.loads(self.tails.read_text()), {str(self.path): [None, 0, 'k2']})
 
     def test_without_since_a_session_is_pruned_as_before(self):
         self.write([message('a', None, text=BIG), *compactions('k')])

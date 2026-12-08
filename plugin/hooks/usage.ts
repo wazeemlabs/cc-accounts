@@ -428,6 +428,8 @@ export type Move = {
   // browser.ts).
   left?: readonly Published[]
   browser?: boolean
+  // A restart after compaction on the same account, not a move (refresh.ts).
+  restart?: boolean
 }
 
 // How the conversation is told what stopped its last turn.
@@ -449,10 +451,18 @@ export function followUpText(move: Move): string | undefined {
     }
   } else {
     if (move.interrupted) {
-      parts.push(`Moving this conversation to the ${move.to} account interrupted your turn. Carry on from where you stopped.`)
+      parts.push(move.restart === true
+        ? 'Restarting this session after its compaction interrupted your turn. Carry on from where you stopped.'
+        : `Moving this conversation to the ${move.to} account interrupted your turn. Carry on from where you stopped.`)
     }
-    // A move nothing forced did not wait for the session's watches.
-    if (move.stopped.length > 0) {
+    // A move nothing forced did not wait for the session's watches; a restart
+    // also ended the shells that only waited.
+    if (move.restart === true && move.stopped.length > 0) {
+      parts.push(
+        'This session restarted after its compaction, to free the memory it held. That ended this background work, ' +
+          `which was only waiting or watching, so start again whatever of it is still needed: ${move.stopped.join(', ')}.`,
+      )
+    } else if (move.stopped.length > 0) {
       parts.push(
         `Moving this conversation to the ${move.to} account ended this background work, which only watches or waits, ` +
           `so start again whatever of it is still needed: ${move.stopped.join(', ')}.`,

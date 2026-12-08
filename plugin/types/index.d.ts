@@ -24,10 +24,14 @@ export type CcAccountsPending = {
   stop?: { window: string } | { error: string }
   // Who asked: absent in what a plugin before 0.16.0 saved, read as a person.
   by?: 'person' | 'balancer'
+  // A restart after compaction, with the ids of the waiting tasks it may end:
+  // absent for a move, and in what a plugin before 0.39.0 saved.
+  restart?: { ends: readonly string[] }
 }
 
 // Background work the last Stop hook listed or a tool call started.
-export type CcAccountsTask = { id: string; type: string; description: string }
+// `output`: a background shell's output file, absent where not known.
+export type CcAccountsTask = { id: string; type: string; description: string; output?: string }
 
 // The dashboard pane's picture of the machine, as its last refresh read it
 // (dashboard.ts), with what the person is being asked to confirm and the

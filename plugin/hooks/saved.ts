@@ -65,6 +65,10 @@ export function parseSaved(value: unknown): SavedSwitch | undefined {
     if (pending.from !== undefined && typeof pending.from !== 'string') return undefined
     if (!isStop(pending.stop)) return undefined
     if (pending.by !== undefined && pending.by !== 'person' && pending.by !== 'balancer') return undefined
+    if (pending.restart !== undefined) {
+      const ends = (pending.restart as { ends?: unknown } | null)?.ends
+      if (!Array.isArray(ends) || !ends.every(id => typeof id === 'string')) return undefined
+    }
   }
   return saved as SavedSwitch
 }

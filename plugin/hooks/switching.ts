@@ -34,6 +34,10 @@ export type Pending = {
   from: string | undefined
   stop: Stop | undefined
   by: 'person' | 'balancer'
+  // A restart after compaction (refresh.ts): the same account, and `ends`,
+  // the ids of background tasks judged to only wait, which it may end and
+  // the reopened conversation is asked to start again. Absent: a move.
+  restart?: { ends: readonly string[] }
 }
 
 // What a switch waits for: the turn in flight and the background work. The
@@ -149,8 +153,13 @@ export async function readRecord($: EngineInterface, state: SwitchState): Promis
     return
   }
   if (found.kind !== 'tasks') return
-  state.tasks.clear()
-  for (const task of found.tasks) state.tasks.set(task.id, task)
+  const known = state.tasks
+  state.tasks = new Map()
+  // The list has no output paths: those the tool calls gave are kept.
+  for (const task of found.tasks) {
+    const output = known.get(task.id)?.output
+    state.tasks.set(task.id, output === undefined ? task : { ...task, output })
+  }
 }
 
 // Whether a process still runs.
@@ -261,7 +270,10 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
       return
     }
-    if (wait.turn || wait.tasks.length > 0) return
+    const ends = state.pending.restart?.ends ?? []
+    // A restart left here is dropped at the turn's end and judged again
+    // (register.ts): what it would end may have started working.
+    if (wait.turn || wait.tasks.some(task => !ends.includes(task.id))) return
   }
   // Claimed before anything else is awaited: another timer that got this far
   // meanwhile (a forced move schedules one, and so does its turn's end)
@@ -271,7 +283,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
   state.pending = undefined
   state.ending = true
   state.cutTurn = false
-  const { exit, target, from, stop } = pending
+  const { exit, target, from, stop, restart } = pending
   try {
     await save($, state)
     // What the reopened conversation is told, as things stand now: the work a
@@ -284,9 +296,15 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     // an artifact again itself when the conversation is resumed; any other
     // watch is the conversation's to start again.
     const ended = await waitingFor($, state)
-    const tasks = stop === undefined ? ended.watches.filter(task => linkIn(task.description) === undefined) : [...ended.tasks, ...ended.watches]
+    // A restart also ends the tasks it judged to only wait.
+    const ends = ended.tasks.filter(task => restart?.ends.includes(task.id) === true)
+    const tasks = stop === undefined
+      ? [...ends, ...ended.watches.filter(task => linkIn(task.description) === undefined)]
+      : [...ended.tasks, ...ended.watches]
     const stopped = tasks.filter(task => !isLostWatch(task.description, left)).map(nameTask)
-    await runExit($, state, pending, { from, to: target, stop, interrupted: false, stopped, left, browser: state.browser })
+    await runExit($, state, pending, {
+      from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, ...(restart && { restart: true }),
+    })
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
   } finally {
@@ -311,13 +329,17 @@ export async function requestSwitch(
   state: SwitchState,
   ctx: Context,
   exit: Exit | undefined,
-  ask: { target: string; force: boolean; stop?: Stop; by: Pending['by'] },
+  ask: { target: string; force: boolean; stop?: Stop; by: Pending['by']; restart?: Pending['restart'] },
 ): Promise<SwitchAsked> {
   await record($, ctx, await $.session.id(), ask.target)
   if (exit === undefined) return { kind: 'recorded' }
-  state.pending = { target: ask.target, force: ask.force, exit, from: ctx.current?.name, stop: ask.stop, by: ask.by }
+  state.pending = {
+    target: ask.target, force: ask.force, exit, from: ctx.current?.name, stop: ask.stop, by: ask.by,
+    ...(ask.restart && { restart: ask.restart }),
+  }
   const wait = await waitingFor($, state)
-  if (ask.force || (!wait.turn && wait.tasks.length === 0)) {
+  const ends = ask.restart?.ends ?? []
+  if (ask.force || (!wait.turn && wait.tasks.every(task => ends.includes(task.id)))) {
     await $.clock.after(0, () => carryOut($, state))
     return { kind: 'started', exit, stopping: wait }
   }

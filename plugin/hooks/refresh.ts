@@ -6,14 +6,18 @@
 // resumed conversation is read from its last compaction on, so straight
 // after one the reopened session works from exactly what the live one had.
 //
-// It restarts only where nothing is lost: the main loop's turn has ended,
-// no background work or watch runs, no scheduled prompt (CronCreate, /loop)
-// waits, and no other switch is pending. A draft in the prompt box is put
-// back. The restart is the one a same-account move makes (switching.ts),
-// with no message to the reopened conversation, so it starts no turn.
-// CCA_REFRESH=off turns it off.
+// It restarts only where nothing is lost: the main loop's turn has ended, no
+// other switch is pending, and no subagent, workflow or remote agent runs. A
+// watch, and a background shell that only waits (passive.ts), it ends, and
+// the reopened conversation is asked in one message to start them again;
+// with none, it is sent nothing and starts no turn. Scheduled prompts
+// (CronCreate, /loop) Claude Code restores itself on resume. A draft in the
+// prompt box is put back. The restart is the one a same-account move makes
+// (switching.ts). CCA_COMPACT_RESTART=off turns it off; it is not
+// CCA_REFRESH, a setting 0.15.0 removed that some may still have set.
 import type { EngineInterface, On } from 'claude-code'
-import { context, describeError, exitOf } from './context'
+import { context, describeError, exitOf, processIds } from './context'
+import { shellsWait } from './passive'
 import { requestSwitch, waitingFor, type SwitchState } from './switching'
 
 // Where the restarting process leaves its footprint and draft for the one
@@ -51,20 +55,20 @@ async function footprint($: EngineInterface): Promise<number | undefined> {
   return undefined
 }
 
-// What would be lost by ending the process now, in words, or undefined when
-// nothing would.
-async function blocker($: EngineInterface, state: SwitchState): Promise<string | undefined> {
-  if (state.pending !== undefined || state.ending) return 'a move is pending'
+// What would be lost by ending the process now, in words, or the ids of the
+// waiting shells it may end. Read from the process's own state first: while
+// it holds, every turn's end asks again.
+async function judge($: EngineInterface, state: SwitchState): Promise<{ held: string } | { ends: string[] }> {
+  if (state.pending !== undefined || state.ending) return { held: 'a move is pending' }
   const wait = await waitingFor($, state)
-  if (wait.turn) return 'a turn is running'
-  if (wait.tasks.length > 0 || wait.watches.length > 0) return 'background work is running'
-  // Scheduled prompts live in this process alone; a /loop's next wake-up is
-  // one of them.
-  const crons = await $.tool.call({ tool: 'CronList' })
-  if (crons.deny !== undefined) return `the scheduled prompts could not be listed (${crons.deny})`
-  if (crons.isError === true) return `the scheduled prompts could not be listed (${crons.text ?? 'an error'})`
-  if (crons.result.jobs.length > 0) return 'a scheduled prompt waits'
-  return undefined
+  if (wait.turn) return { held: 'a turn is running' }
+  const shells = wait.tasks.filter(task => task.type === 'shell')
+  if (shells.length < wait.tasks.length) return { held: 'a subagent or workflow is running' }
+  if (shells.length === 0) return { ends: [] }
+  const ids = await processIds($)
+  if (ids === undefined) return { held: 'a background shell runs, and its processes cannot be listed' }
+  if (!(await shellsWait($, shells, ids.self))) return { held: 'a background shell is working' }
+  return { ends: shells.map(shell => shell.id) }
 }
 
 // Restarts the session if a compaction is due one and nothing would be lost;
@@ -73,7 +77,7 @@ export async function refreshIfDue($: EngineInterface, state: SwitchState, refre
   if (!refresh.due || refresh.checking) return
   refresh.checking = true
   try {
-    if ((await $.env.get('CCA_REFRESH')) === 'off') {
+    if ((await $.env.get('CCA_COMPACT_RESTART')) === 'off') {
       refresh.due = false
       return
     }
@@ -84,9 +88,9 @@ export async function refreshIfDue($: EngineInterface, state: SwitchState, refre
     }
     // Checked first: while it holds, every turn's end asks again, and these
     // read only the process's own state.
-    const held = await blocker($, state)
-    if (held !== undefined) {
-      $.ui.log(`restart after compaction waits: ${held}.`, { to: 'debug' })
+    const judged = await judge($, state)
+    if ('held' in judged) {
+      $.ui.log(`restart after compaction waits: ${judged.held}.`, { to: 'debug' })
       return
     }
     const sessionId = await $.session.id()
@@ -100,11 +104,15 @@ export async function refreshIfDue($: EngineInterface, state: SwitchState, refre
     refresh.due = false
     const note: Note = { before: await footprint($), draft: (await $.prompt.read()).text, at: await $.clock.now() }
     await $.store.set(`${KEY}${sessionId}`, note)
-    const asked = await requestSwitch($, state, ctx, exit, { target: ctx.current.name, force: false, by: 'person' })
+    const asked = await requestSwitch($, state, ctx, exit, {
+      target: ctx.current.name, force: false, by: 'person', restart: { ends: judged.ends },
+    })
     if (asked.kind !== 'started') {
-      // Something started between the check and the request: the move stays
-      // queued behind it, and the next turn's end carries it out.
-      $.ui.log(`restart after compaction queued behind work that started meanwhile.`, { to: 'debug' })
+      // Something started while it was judged: never queued, judged again at
+      // the next turn's end.
+      state.pending = undefined
+      refresh.due = true
+      $.ui.log('restart after compaction waits: work started while it was judged.', { to: 'debug' })
     }
   } catch (error) {
     $.ui.log(`could not restart this session after its compaction (${describeError(error)}); it runs on.`)

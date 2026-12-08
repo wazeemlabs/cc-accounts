@@ -29,13 +29,23 @@ export function pruneArgv(pluginRoot: string, ctx: Context, target: PruneTarget)
   ]
 }
 
+// Starts a line of prune.py's output that names a conversation compacted
+// since its last look (COMPACTED there); every other line names a transcript
+// shrunk.
+const COMPACTED = 'compacted: '
+
+// What a prune found: whether the session's own conversation was compacted
+// since the last look, which refresh.ts restarts the session for.
+export type Pruned = { compacted: boolean }
+
 // Starts a prune and resolves when it has ended. It reports what it shrank
 // and any failure itself, and never rejects, so a caller need not wait.
-export async function prune($: EngineInterface, ctx: Context, target: PruneTarget): Promise<void> {
+export async function prune($: EngineInterface, ctx: Context, target: PruneTarget): Promise<Pruned> {
+  let compacted = false
   try {
     if ((await $.env.get('CCA_PRUNE')) === 'off') {
       $.ui.log('transcripts are not pruned (CCA_PRUNE=off).', { to: 'debug' })
-      return
+      return { compacted }
     }
     const child = $.process.spawn({ argv: pruneArgv($.plugin.root, ctx, target), cwd: '/' })
     let errors = ''
@@ -51,6 +61,10 @@ export async function prune($: EngineInterface, ctx: Context, target: PruneTarge
       const lines = (pending + text).split('\n')
       pending = lines.pop() ?? ''
       for (const line of lines.filter(line => line !== '')) {
+        if (line.startsWith(COMPACTED)) {
+          compacted = true
+          continue
+        }
         shrunk += 1
         $.ui.log(`pruned ${line}`, { to: 'debug' })
       }
@@ -68,5 +82,6 @@ export async function prune($: EngineInterface, ctx: Context, target: PruneTarge
   } catch (error) {
     $.ui.log(`could not prune transcripts (${describeError(error)}).`)
   }
+  return { compacted }
 }
 

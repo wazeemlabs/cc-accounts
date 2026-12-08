@@ -143,7 +143,7 @@ export async function record($: EngineInterface, ctx: Context, sessionId: string
 
 // This process's id and its parent's, as decimal strings. $.process.run starts
 // sh directly, so sh's parent is this process.
-async function processIds($: EngineInterface): Promise<{ self: string; parent: string } | undefined> {
+export async function processIds($: EngineInterface): Promise<{ self: string; parent: string } | undefined> {
   const { exitCode, stdout } = await run($, ['/bin/sh', '-c', 'echo $PPID; ps -o ppid= -p $PPID'])
   const [self, parent] = stdout.split('\n').map(line => line.trim())
   return exitCode === 0 && self && parent ? { self, parent } : undefined

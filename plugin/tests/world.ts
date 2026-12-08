@@ -19,6 +19,8 @@ export const RECORD = `${ROOT}/background/${SESSION}`
 export const BY_SESSION = `${ROOT}/by-session/${SESSION}`
 // This process is 500; cca (terminal) is its parent, 400.
 export const SELF = '500'
+// Where Claude Code writes a background shell's output for this session.
+export const TASKS = '/tmp/claude/project/session/tasks'
 export const PARENT = '400'
 export const TERMINAL = { CLAUDE_ACCOUNT: '1', CCA_MODE: 'terminal', CCA_PID: PARENT, CLAUDE_ACCOUNT_SWITCH_FILE: SWITCH }
 export const STREAM = { CLAUDE_ACCOUNT: '1', CCA_MODE: 'stream', CCA_PID: SELF }
@@ -84,6 +86,12 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   const clock = mock.clock(on)
   // A directory exists while it holds a file.
   on('fs.exists', async (_$, e) => ({ value: files.has(e.path) || [...files.keys()].some(path => path.startsWith(`${e.path}/`)) }))
+  // When each file last changed, in clock milliseconds; absent, at its write.
+  const mtimes = new Map<string, number>()
+  on('fs.stat', async (_$, e) => {
+    if (!files.has(e.path)) throw new Error(`stat ${e.path} failed: ENOENT`)
+    return { value: { kind: 'file', size: (files.get(e.path) ?? '').length, mtimeMs: mtimes.get(e.path) ?? clock.now(), isLink: false } as never }
+  })
   on('fs.read', async (_$, e) => {
     const text = files.get(e.path)
     if (text === undefined) throw new Error(`ENOENT ${e.path}`)
@@ -224,8 +232,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     return deny === undefined ? { result: results.get(e.tool) as never, text: '' } : { deny }
   })
   let signals = 0
-  // The Claude Code process's physical footprint in bytes (refresh.ts).
+  // The Claude Code process's physical footprint in bytes (refresh.ts), and
+  // the CPU its children used as `ps -axo pid=,ppid=,time=` lists them.
   const memory = { bytes: 0 }
+  const cpu = { tables: [] as string[] }
   const done = (exitCode: number, stderr = '') =>
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async (_$, e) => {
@@ -267,6 +277,11 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     if (e.argv[0] === 'kill' && e.argv[1] === '-USR1') {
       released.push(e.argv[2] ?? '')
       return done(0)
+    }
+    if (e.argv[0] === 'ps' && e.argv[2] === 'pid=,ppid=,time=') {
+      // Each call reads the next table a test set, then the last again.
+      const stdout = (cpu.tables.length > 1 ? cpu.tables.shift() : cpu.tables[0]) ?? ''
+      return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'ps' && e.argv[1] === '-axo') {
       // ps -axo pid=,ppid=,rss=: every process, as a test listed them.
@@ -342,7 +357,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   return {
     files, ran, statuses, logs, clock, killed, agents, state, results, denied, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft,
+    store, draft, mtimes, cpu,
   }
 }
 

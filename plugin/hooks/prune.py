@@ -366,22 +366,30 @@ def write_state(path, files):
 
 def unseen(paths, tails):
     """Whether a conversation among `paths` (a subagent's transcript is none)
-    may have been compacted since `tails` saw it. `tails` is brought up to
-    this look; a transcript that cannot be read counts, so the prune reports
-    it."""
+    may have been compacted since `tails` saw it, and the ones that surely
+    were. `tails` is brought up to this look; a transcript that cannot be
+    read counts as maybe, so the prune reports it."""
     found = False
+    sure = []
     for path in paths:
         if os.path.basename(os.path.dirname(path)) == 'subagents':
             continue
         try:
-            compacted, tails[path] = prune_tails.compacted(path, tails.get(path))
+            compacted, surely, tails[path] = prune_tails.compacted(path, tails.get(path))
         except FileNotFoundError:
             tails.pop(path, None)
             continue
         except OSError:
-            compacted = True
+            compacted, surely = True, False
         found = found or compacted
-    return found
+        if surely:
+            sure.append(path)
+    return found, sure
+
+
+# Starts a stdout line naming a conversation compacted since the last look;
+# every other line names a transcript shrunk.
+COMPACTED = 'compacted: '
 
 
 def megabytes(count):
@@ -408,9 +416,16 @@ def main(argv=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         paths = transcripts(args.projects, args.session)
         tails = None if args.since is None else prune_tails.read(args.since)
-        if tails is not None and args.session is not None and not unseen(paths, tails):
-            prune_tails.write(args.since, tails)
-            return 0
+        if tails is not None and args.session is not None:
+            found, sure = unseen(paths, tails)
+            # The session restarts after a compaction to free its memory
+            # (refresh.ts); where an organization's plugin hides
+            # session.compact, this line is how it hears of one.
+            for path in sure:
+                print(f'{COMPACTED}{path}', flush=True)
+            if not found:
+                prune_tails.write(args.since, tails)
+                return 0
         state = read_state(args.state)
         failed = False
         seen = {}
@@ -426,7 +441,9 @@ def main(argv=None):
                     # Another file now, with rows the tail never looked at:
                     # the next look reads it whole.
                     if tails is not None:
-                        tails.pop(path, None)
+                        tails[path] = prune_tails.forget(tails.get(path))
+                        if tails[path] is None:
+                            del tails[path]
                 if result.idle:
                     seen[path] = stamp(path)
                 elif result.idle_at is not None:

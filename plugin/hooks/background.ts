@@ -13,7 +13,10 @@
 // turn's start, and the work started meanwhile is known from the tool calls
 // that started it.
 
-export type Task = { id: string; type: string; description: string }
+// `output`: where a background shell writes, from the tool call that started
+// it (the Stop hook's list has none), which tells whether it only waits
+// (passive.ts).
+export type Task = { id: string; type: string; description: string; output?: string }
 
 // The record file: the work in flight when the last turn ended, or the mark
 // that a turn started and no Stop has run since.
@@ -65,7 +68,8 @@ export function taskStarted(tool: string, input: Record<string, unknown>, result
   let task: Task | undefined
   if (tool === 'Bash') {
     const taskId = id('backgroundTaskId')
-    if (taskId) task = { id: taskId, type: 'shell', description: said('description') || said('command') }
+    const output = id('backgroundOutputPath')
+    if (taskId) task = { id: taskId, type: 'shell', description: said('description') || said('command'), ...(output && { output }) }
   } else if (tool === 'Monitor') {
     const taskId = id('taskId')
     if (taskId) task = { id: taskId, type: 'monitor', description: said('description') || said('command') }

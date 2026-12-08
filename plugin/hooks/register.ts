@@ -221,14 +221,26 @@ export const register: Register = on => {
       if (pruning.job === undefined) {
         const session = await $.session.id()
         // As at the start: prune() reports its own failures and never rejects.
-        pruning.job = prune($, ctx, { session }).then(() => { pruning.job = undefined })
+        // It also tells of a compaction where an organization's plugin hides
+        // session.compact from this one.
+        pruning.job = prune($, ctx, { session }).then(({ compacted }) => {
+          pruning.job = undefined
+          if (compacted) refresh.due = true
+        })
       }
+    }
+    // A restart judged before this turn started is judged again: what it would
+    // end may have started working meanwhile.
+    if (state.pending?.restart !== undefined) {
+      state.pending = undefined
+      refresh.due = true
     }
     await save($, state)
     watchForRoom($, state, waiting)
     if (state.pending !== undefined) await $.clock.after(0, () => carryOut($, state))
-    // A compaction in this turn: the session restarts once its prune is done.
-    else if (refresh.due) {
+    else {
+      // A compaction in this turn, told by session.compact or by the prune:
+      // the session restarts once the prune is done.
       const job = pruning.job
       await $.clock.after(0, async () => {
         await job

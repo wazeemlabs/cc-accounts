@@ -2,6 +2,14 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.39.0 (2026-12-08)
+
+- The restart after a compaction now happens where an organization's plugin hides `session.compact` from cca, as `cc-plugin-sec-default` does: 0.38 never restarted such a session. The turn's transcript prune now tells of a compaction, by the last compact boundary it saw in each transcript.
+- A watch, or a background shell that only waits (no output for ten minutes and no CPU use, such as a dev server or a `tail -f`), no longer holds the restart. It is ended, and the reopened conversation is asked to start it again. A shell that writes or uses CPU, or one whose output file is not known, still holds it, as do subagents and workflows.
+- Scheduled prompts no longer hold it: Claude Code sets them again when the conversation is resumed.
+- A restart is never queued behind work that started while it was judged: it is dropped at that turn's end and judged again.
+- `CCA_COMPACT_RESTART=off` turns it off, in place of `CCA_REFRESH=off`, a setting 0.15.0 removed that an old shell profile may still set.
+
 ## 0.38.1 (2026-12-08)
 
 - An automatic compaction restarts the session only once its turn has ended. One that ran as a prompt was sent, before the plugin counted the turn, could restart the session at once and drop that prompt; only `/compact` between turns acts at once now.
