@@ -59,6 +59,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   // What each tool answers, by tool name, and the tools that refuse.
   const results = new Map<string, unknown>([['CronList', { jobs: [] }]])
   const denied = new Map<string, string>()
+  // The tools that answer with an error and no text.
+  const errors = new Set<string>()
   // Every path written with fs.write, and the cca-stream pids told a switch was withdrawn.
   const writes: string[] = []
   const released: string[] = []
@@ -114,8 +116,13 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     const key = `${e.plugin}.${e.key}`
     return { value: { value: state.get(key) as never, version: state.has(key) ? 1 : 0 } }
   })
+  // Run once at the next save of $.state: what happens while it is awaited.
+  const during = { save: undefined as (() => void) | undefined }
   on('state.set', async (_$, e) => {
     state.set(`${e.plugin}.${e.key}`, JSON.parse(JSON.stringify(e.value)))
+    const now = during.save
+    during.save = undefined
+    now?.()
     return { value: { isSet: true, version: 1 } }
   })
   on('session.id', async () => ({ value: SESSION }))
@@ -231,7 +238,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     // A stop is a step of the switch: `ran` keeps it in order with the exit.
     if (e.tool === 'TaskStop') ran.push(`TaskStop ${(e as { task_id?: string }).task_id}`)
     const deny = denied.get(e.tool)
-    return deny === undefined ? { result: results.get(e.tool) as never, text: '' } : { deny }
+    if (deny !== undefined) return { deny }
+    return errors.has(e.tool) ? { result: undefined as never, text: '', isError: true } : { result: results.get(e.tool) as never, text: '' }
   })
   let signals = 0
   // The Claude Code process's physical footprint in bytes (refresh.ts), and
@@ -357,7 +365,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     return { value: undefined }
   })
   return {
-    files, ran, statuses, logs, clock, killed, agents, state, results, denied, limits, running, writes, released, slow, transcript, settings, model,
+    files, ran, statuses, logs, clock, killed, agents, state, results, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
     store, draft, mtimes, cpu,
   }

@@ -3,7 +3,7 @@
 // in flight and all background work (subagents, shells, monitors), so a
 // switch waits for the turn to end and the work to finish unless forced.
 import type { EngineInterface } from 'claude-code'
-import { elsewhere, isLostWatch, linkIn, readNotes } from './artifacts'
+import { elsewhere, isLostWatch, readNotes } from './artifacts'
 import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
 import { describeError, record, run, type Context } from './context'
@@ -199,22 +199,28 @@ export async function endProcess($: EngineInterface, pid: string, between: () =>
   return `still running after ${END_STEPS.map(step => `SIG${step.signal.slice(1)}`).join(', ')}`
 }
 
-// Stops, through Claude Code's TaskStop, the background work this switch
-// ends, before the process ends. In a terminal, /exit with work still running
-// asks the person whether to stop it and waits for the answer, so a switch
-// that left work running was not automatic: a restart sat at that question
-// for three and a half hours (9 Dec 2026). A task that ended meanwhile
-// answers with an error: that one is logged and the others are stopped all
-// the same.
-export async function stopTasks($: EngineInterface, tasks: readonly Task[]): Promise<void> {
-  for (const task of tasks) {
-    try {
-      const answer = await $.tool.call({ tool: 'TaskStop', task_id: task.id })
-      const refused = answer.deny ?? (answer.isError === true ? answer.text : undefined)
-      if (refused !== undefined) $.ui.log(`could not stop ${nameTask(task)} before the switch: ${refused}`)
-    } catch (error) {
-      $.ui.log(`could not stop ${nameTask(task)} before the switch (${describeError(error)}).`)
+// Stops, through Claude Code's TaskStop, the background work a switch in a
+// terminal ends, before /exit: /exit with work still running asks the person
+// whether to stop it and waits for the answer, so a switch that left work
+// running was not automatic (a restart sat at that question for three and a
+// half hours, 9 Dec 2026). The stops run side by side, to keep short the time
+// in which a new message could start a turn /exit would cut. A task that
+// ended meanwhile answers with an error: that one is logged and the others
+// are stopped all the same. Each task stopped leaves `state.tasks`, so a
+// switch that then cannot exit does not wait for work that is gone.
+export async function stopTasks($: EngineInterface, state: SwitchState, tasks: readonly Task[]): Promise<void> {
+  const answers = await Promise.allSettled(tasks.map(task => $.tool.call({ tool: 'TaskStop', task_id: task.id })))
+  for (const [index, settled] of answers.entries()) {
+    const task = tasks[index]
+    if (task === undefined) continue
+    if (settled.status === 'rejected') {
+      $.ui.log(`could not stop ${nameTask(task)} before the switch (${describeError(settled.reason)}).`)
+      continue
     }
+    const answer = settled.value
+    const refused = answer.deny ?? (answer.isError === true ? (answer.text || 'TaskStop reported an error') : undefined)
+    if (refused === undefined) state.tasks.delete(task.id)
+    else $.ui.log(`could not stop ${nameTask(task)} before the switch: ${refused}`)
   }
 }
 
@@ -311,19 +317,33 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     // The artifacts the conversation leaves on other accounts: their watches
     // cannot be started again on this one, so they are named with them.
     const left = state.root === undefined ? [] : elsewhere(await readNotes($, state.root, exit.sessionId), target)
-    // A move nothing forced ends only watches. Claude Code arms the watch of
-    // an artifact again itself when the conversation is resumed; any other
-    // watch is the conversation's to start again.
+    // A move nothing forced ends only watches and the tasks a restart judged
+    // to only wait.
     const ended = await waitingFor($, state)
-    // A restart also ends the tasks it judged to only wait.
     const ends = ended.tasks.filter(task => restart?.ends.includes(task.id) === true)
-    const tasks = stop === undefined
-      ? [...ends, ...ended.watches.filter(task => linkIn(task.description) === undefined)]
-      : [...ended.tasks, ...ended.watches]
-    const stopped = tasks.filter(task => !isLostWatch(task.description, left)).map(nameTask)
-    // Everything still running: a switch nothing forced gets here only when
-    // that is watches and the waiting tasks a restart may end.
-    await stopTasks($, [...ended.tasks, ...ended.watches])
+    // Work that started while the switch was saved (a message the person sent
+    // meanwhile) holds a switch nothing forced, as it did before: the switch
+    // is queued again, and the turn's end judges it again.
+    if (!pending.force && (ended.turn || ends.length < ended.tasks.length)) {
+      state.pending = pending
+      await save($, state)
+      $.ui.log(`the switch to ${target} waits: work started while it was prepared.`, { to: 'debug' })
+      return
+    }
+    // Ended: everything still running, which a switch nothing forced gets
+    // here with only when that is watches and the tasks a restart may end.
+    const all = [...ended.tasks, ...ended.watches]
+    // Named to the reopened conversation: the work the account forced it to
+    // stop, and every watch, an artifact's among them (whether Claude Code
+    // arms a watch stopped this way again on resume is not promised, and
+    // starting one that runs already changes nothing). A person who forced a
+    // switch knows the work it stopped.
+    const named = stop === undefined ? [...ends, ...ended.watches] : all
+    const stopped = named.filter(task => !isLostWatch(task.description, left)).map(nameTask)
+    // Only /exit asks about running work; the signals that end a stream
+    // session do not, and a stream switch that cannot end the process runs on
+    // with its work.
+    if (exit.kind === 'terminal') await stopTasks($, state, all)
     await runExit($, state, pending, {
       from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, ...(restart && { restart: true }),
     })

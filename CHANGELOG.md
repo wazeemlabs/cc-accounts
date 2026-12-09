@@ -2,6 +2,13 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.40.2 (2026-12-09)
+
+- A switch's stops before the exit now happen only in a terminal, where `/exit` would ask about running work. A stream session is ended by signals, which ask no one, so its work is no longer stopped first. Before, a stream switch that could not end the process left the session running with its background work already killed, while the log said it ran on as it was.
+- A switch nothing forced stops only what it names. Work that starts while the switch is being prepared now holds the switch again, instead of being stopped without a word to the reopened conversation.
+- The follow-up names every watch the switch ended, an artifact's watch among them, since whether Claude Code arms a watch stopped through TaskStop again on resume is not promised.
+- The stops run all at once, so a message sent during a switch is less likely to start a turn that `/exit` cuts. A stop that fails with no reason is logged with one, and a stopped task no longer counts as running.
+
 ## 0.40.1 (2026-12-09)
 
 - A switch, or a restart after compaction, no longer stops at a question in a terminal. Before ending the process, the plugin stops each task the switch ends (watches, the waiting shells a restart ends, and all work on a forced switch) through Claude Code's TaskStop tool, so `/exit` finds nothing running and asks nothing. Before, `/exit` asked whether to stop the running work and waited: a restart sat at that question for three and a half hours until `/exit` was typed. A task that cannot be stopped is logged by name, and the switch goes on.

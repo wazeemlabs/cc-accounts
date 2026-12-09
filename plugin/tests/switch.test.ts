@@ -194,14 +194,59 @@ describe('/account waits for the work a switch would stop', () => {
     expect(w.ran).toEqual(['TaskStop m9', 'exit'])
   })
 
-  test('a forced switch stops the work and the watches through Claude Code before it ends the process', async ($, on) => {
+  test('a forced switch in a terminal stops the work and the watches through Claude Code before /exit', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await turn($, w, [SHELL, LOG])
+    await $.command.run(run('2 now'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop b1', 'TaskStop m9', 'exit'])
+  })
+
+  test('a switch in a stream session stops nothing before its signal, which asks no one', async ($, on) => {
     const w = world(on, STREAM)
     await $.session.start(START)
     await turn($, w, [SHELL, LOG])
     await $.command.run(run('2 now'))
     await w.clock.advance(0)
-    expect(w.ran).toEqual(['TaskStop b1', 'TaskStop m9'])
+    expect(w.ran).toEqual([])
     expect(w.killed).toEqual([SIGINT])
+  })
+
+  test('a stream switch that cannot end the process leaves its work running and still waits for it', async ($, on) => {
+    const w = world(on, STREAM, 99)
+    await $.session.start(START)
+    await turn($, w, [SHELL, LOG])
+    await $.command.run(run('2 now'))
+    await w.clock.advance(60_000)
+    expect(w.ran).toEqual([])
+    expect(w.logs.join('\n')).toContain('so it runs on as it is')
+    const { text } = await $.command.run(run('2'))
+    expect(text).toContain('waiting for 1 background task (shell "npm test") to end')
+  })
+
+  test('work that starts while a switch nothing forced is saved holds the switch: nothing is stopped and it waits', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await turn($, w, [LOG])
+    await $.command.run(run('2'))
+    w.during.save = () => { w.agents.push(agent({ id: 'a2', description: 'scout', type: 'general-purpose', status: 'running' })) }
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    w.agents.splice(0, 1, agent({ id: 'a2', description: 'scout', type: 'general-purpose', status: 'completed' }))
+    await turn($, w, [LOG])
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop m9', 'exit'])
+  })
+
+  test('a stop that fails with no reason is logged with one', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await turn($, w, [LOG])
+    w.errors.add('TaskStop')
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.logs.join('\n')).toContain('could not stop monitor "until the build log says done" before the switch: TaskStop reported an error')
   })
 
   test('a task that cannot be stopped is logged by name, and the others are stopped and the switch goes on', async ($, on) => {
@@ -215,7 +260,7 @@ describe('/account waits for the work a switch would stop', () => {
     expect(w.logs.join('\n')).toContain('could not stop shell "npm test" before the switch: it has already finished')
   })
 
-  test('a move that ended a monitor tells the reopened conversation to start it again; an artifact watch alone needs no word', async ($, on) => {
+  test('a move that ended watches tells the reopened conversation to start each again, an artifact\'s among them', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
     await turn($, w, [WATCH, LOG])
@@ -223,7 +268,7 @@ describe('/account waits for the work a switch would stop', () => {
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(
       `2 ${SESSION}\n[cc-accounts] Moving this conversation to the 2 account ended this background work, which only watches or waits, ` +
-        'so start again whatever of it is still needed: monitor "until the build log says done".\n',
+        `so start again whatever of it is still needed: monitor "${WATCH.description}", monitor "until the build log says done".\n`,
     )
   })
 
