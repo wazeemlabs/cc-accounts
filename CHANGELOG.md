@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.40.1 (2026-12-09)
+
+- A switch, or a restart after compaction, no longer stops at a question in a terminal. Before ending the process, the plugin stops each task the switch ends (watches, the waiting shells a restart ends, and all work on a forced switch) through Claude Code's TaskStop tool, so `/exit` finds nothing running and asks nothing. Before, `/exit` asked whether to stop the running work and waited: a restart sat at that question for three and a half hours until `/exit` was typed. A task that cannot be stopped is logged by name, and the switch goes on.
+
 ## 0.40.0 (2026-12-09)
 
 - A session moved or reopened on another account no longer waits at a startup dialog that account never showed. Claude in Chrome's onboarding held a session reopened after a move for nine minutes until Enter was pressed. cca-sync now gives the starting account every startup dialog answered on any account (`hasCompletedOnboarding`, `hasCompletedClaudeInChromeOnboarding`, `managedSettingsNoticeSeenOrg` and the others in `ANSWERED`), as it gives folder trust: only added, and an account's own answer is never replaced. `CCA_TRUST_SYNC=off` stops it with trust.

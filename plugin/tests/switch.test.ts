@@ -185,6 +185,36 @@ describe('/account waits for the work a switch would stop', () => {
     )
   })
 
+  test('a switch in a terminal stops the watch before /exit, so /exit asks nothing and the switch needs no one', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await turn($, w, [LOG])
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop m9', 'exit'])
+  })
+
+  test('a forced switch stops the work and the watches through Claude Code before it ends the process', async ($, on) => {
+    const w = world(on, STREAM)
+    await $.session.start(START)
+    await turn($, w, [SHELL, LOG])
+    await $.command.run(run('2 now'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop b1', 'TaskStop m9'])
+    expect(w.killed).toEqual([SIGINT])
+  })
+
+  test('a task that cannot be stopped is logged by name, and the others are stopped and the switch goes on', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await turn($, w, [SHELL, LOG])
+    w.denied.set('TaskStop', 'it has already finished')
+    await $.command.run(run('2 now'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop b1', 'TaskStop m9', 'exit'])
+    expect(w.logs.join('\n')).toContain('could not stop shell "npm test" before the switch: it has already finished')
+  })
+
   test('a move that ended a monitor tells the reopened conversation to start it again; an artifact watch alone needs no word', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)

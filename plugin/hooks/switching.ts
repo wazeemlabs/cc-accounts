@@ -199,6 +199,25 @@ export async function endProcess($: EngineInterface, pid: string, between: () =>
   return `still running after ${END_STEPS.map(step => `SIG${step.signal.slice(1)}`).join(', ')}`
 }
 
+// Stops, through Claude Code's TaskStop, the background work this switch
+// ends, before the process ends. In a terminal, /exit with work still running
+// asks the person whether to stop it and waits for the answer, so a switch
+// that left work running was not automatic: a restart sat at that question
+// for three and a half hours (9 Dec 2026). A task that ended meanwhile
+// answers with an error: that one is logged and the others are stopped all
+// the same.
+export async function stopTasks($: EngineInterface, tasks: readonly Task[]): Promise<void> {
+  for (const task of tasks) {
+    try {
+      const answer = await $.tool.call({ tool: 'TaskStop', task_id: task.id })
+      const refused = answer.deny ?? (answer.isError === true ? answer.text : undefined)
+      if (refused !== undefined) $.ui.log(`could not stop ${nameTask(task)} before the switch: ${refused}`)
+    } catch (error) {
+      $.ui.log(`could not stop ${nameTask(task)} before the switch (${describeError(error)}).`)
+    }
+  }
+}
+
 // Line one: the account and the conversation; the rest: the follow-up.
 export function switchRequest(target: string, sessionId: string, followUp: string | undefined): string {
   return `${target} ${sessionId}\n${followUp === undefined ? '' : `${followUp}\n`}`
@@ -302,6 +321,9 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       ? [...ends, ...ended.watches.filter(task => linkIn(task.description) === undefined)]
       : [...ended.tasks, ...ended.watches]
     const stopped = tasks.filter(task => !isLostWatch(task.description, left)).map(nameTask)
+    // Everything still running: a switch nothing forced gets here only when
+    // that is watches and the waiting tasks a restart may end.
+    await stopTasks($, [...ended.tasks, ...ended.watches])
     await runExit($, state, pending, {
       from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, ...(restart && { restart: true }),
     })

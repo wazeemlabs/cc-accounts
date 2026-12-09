@@ -96,18 +96,18 @@ describe('a session restarts after its compaction', () => {
     expect(w.debug).toContain('restart after compaction waits: a subagent or workflow is running.')
   })
 
-  test('a watch is ended, and the reopened conversation is asked to start it again', async ($, on) => {
+  test('a watch is stopped before the exit, so /exit has nothing to ask about, and the reopened conversation is asked to start it again', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)
     const turnId = await startTurn($)
     await $.session.compact({ trigger: 'auto', messages })
     await endTurn($, w, turnId, [LOG_WATCH])
     await w.clock.advance(0)
-    expect(w.ran).toEqual(['exit'])
+    expect(w.ran).toEqual(['TaskStop m9', 'exit'])
     expect(w.files.get(SWITCH)).toBe(restartFor(['monitor "until the build log says done"']))
   })
 
-  test('a shell quiet for ten minutes and using no CPU is ended and named to start again', async ($, on) => {
+  test('a shell quiet for ten minutes and using no CPU is stopped before the exit and named to start again', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)
     await startServer($, w)
@@ -118,7 +118,7 @@ describe('a session restarts after its compaction', () => {
     await w.clock.advance(0)
     await w.clock.advance(IDLE_SAMPLE_MS)
     await w.clock.advance(0)
-    expect(w.ran).toEqual(['exit'])
+    expect(w.ran).toEqual(['TaskStop b7', 'exit'])
     expect(w.files.get(SWITCH)).toBe(restartFor(['shell "dev server"']))
     expect(w.files.get(SWITCH)).toContain('This session restarted after its compaction, to free the memory it held.')
   })

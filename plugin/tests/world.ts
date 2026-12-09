@@ -228,6 +228,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', async (_$, e) => ({ text: e.answer }))
   on('tool.call', async (_$, e) => {
+    // A stop is a step of the switch: `ran` keeps it in order with the exit.
+    if (e.tool === 'TaskStop') ran.push(`TaskStop ${(e as { task_id?: string }).task_id}`)
     const deny = denied.get(e.tool)
     return deny === undefined ? { result: results.get(e.tool) as never, text: '' } : { deny }
   })
