@@ -4,14 +4,18 @@
 // kind and ask the reopened conversation to start them again, never the
 // second.
 //
-// A shell waits when all three hold. Every process under the Claude Code
-// process is a program that only waits (WAITING). Its output file (the tool
-// call that started it names it) has not changed for QUIET_MS. Every process
-// under the Claude Code process used under IDLE_CPU_S of CPU over
-// IDLE_SAMPLE_MS. Output alone would take a render that prints nothing for
+// A shell waits when all three hold. Every process the Bash tool's shells run
+// is a program that only waits (WAITING). Its output file (the tool
+// call that started it names it) has not changed for QUIET_MS. Those
+// processes used under IDLE_CPU_S of CPU over IDLE_SAMPLE_MS. Output alone would take a render that prints nothing for
 // minutes for idle; CPU alone, a server that just answered. A shell whose
 // output file is not known or cannot be read (one started before the plugin
-// loaded, or listed only by the Stop hook) is taken as working.
+// loaded, or listed only by the Stop hook) is taken as working, and so are
+// shells when no Bash tool shell can be found among the processes.
+//
+// Only the tool's shells are judged: Claude Code keeps processes of its own
+// under it (git helpers that live as long as the session, caffeinate, MCP
+// servers), and one of those would otherwise hold every restart.
 //
 // The program check is there because the other two cannot see work done
 // elsewhere or written elsewhere: on 10 Dec 2026 a restart ended
@@ -28,13 +32,13 @@ export const IDLE_SAMPLE_MS = 10_000
 export const IDLE_CPU_S = 0.2
 // Programs that only wait, by the last path part of the first word of their
 // command line.
-// caffeinate is Claude Code's own, keeping the Mac awake; ps is this sample's
-// own, running as it is taken. A helper it runs for
-// a moment (a git call) is not listed: it holds the restart to the next turn's
-// end, which costs nothing.
 // cca-job-wait follows a cca job (jobs.ts), whose work runs outside this
 // process and goes on when the follower ends.
-export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'caffeinate', 'ps', 'cca-job-wait'])
+export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'cca-job-wait'])
+// What the Bash tool's shell runs first: Claude Code starts every command as
+// `<shell> -c source <config>/shell-snapshots/snapshot-<shell>-….sh … &&
+// eval '<command>'`. Its own processes carry no such line.
+export const TOOL_SHELL = '/shell-snapshots/snapshot-'
 
 // ps's cumulative CPU time, `[[dd-]hh:]mm:ss[.ss]`, in seconds; NaN for
 // anything else.
@@ -47,9 +51,9 @@ export function cpuSeconds(time: string): number {
 
 type Proc = { cpu: number; program: string }
 
-// Each process under `root`, from `ps -axww -o pid=,ppid=,time=,args=`: the CPU
-// seconds it has used and its program's name ('' where ps gave no command
-// line). Root itself is left out (its own CPU
+// Each process a Bash tool shell under `root` runs, the shell included, from
+// `ps -axww -o pid=,ppid=,time=,args=`: the CPU seconds it has used and its
+// program's name ('' where ps gave no command line). Root itself is left out (its own CPU
 // is the session's, not its shells').
 export function tree(table: string, root: string): Map<string, Proc> {
   const children = new Map<string, string[]>()
@@ -63,22 +67,25 @@ export function tree(table: string, root: string): Map<string, Proc> {
     procs.set(pid, { cpu: cpuSeconds(time), args })
   }
   const found = new Map<string, Proc>()
-  const queue = [...(children.get(root) ?? [])]
-  for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
-    const proc = procs.get(pid)
-    found.set(pid, { cpu: proc?.cpu ?? Number.NaN, program: proc?.args[0]?.split('/').pop() ?? '' })
-    queue.push(...(children.get(pid) ?? []))
+  const queue = (children.get(root) ?? []).map(pid => ({ pid, tool: false }))
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const proc = procs.get(next.pid)
+    const tool = next.tool || (proc?.args.some(arg => arg.includes(TOOL_SHELL)) ?? false)
+    if (tool) found.set(next.pid, { cpu: proc?.cpu ?? Number.NaN, program: proc?.args[0]?.split('/').pop() ?? '' })
+    queue.push(...(children.get(next.pid) ?? []).map(pid => ({ pid, tool })))
   }
   return found
 }
 
-// The CPU seconds each process under `root` has used.
+// The CPU seconds each process a Bash tool shell under `root` runs has used.
 export function treeCpu(table: string, root: string): Map<string, number> {
   return new Map([...tree(table, root)].map(([pid, proc]) => [pid, proc.cpu]))
 }
 
-// Whether every process under `root` is a program that only waits.
+// Whether every process of the Bash tool's shells is a program that only
+// waits; false when none was found, as a shell that is running must be there.
 export function onlyWaiting(procs: ReadonlyMap<string, Proc>): boolean {
+  if (procs.size === 0) return false
   for (const proc of procs.values()) if (!WAITING.has(proc.program)) return false
   return true
 }

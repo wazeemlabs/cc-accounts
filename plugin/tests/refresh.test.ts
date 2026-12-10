@@ -14,10 +14,14 @@ const messages = [{ role: 'user' as const, text: 'go', toolUses: [] }]
 const SERVER_OUT = `${TASKS}/b7.output`
 const SERVER = { id: 'b7', type: 'shell', description: 'dev server', output: SERVER_OUT }
 const LOG_WATCH = { id: 'm9', type: 'monitor', description: 'until the build log says done' }
+// How the Bash tool starts a shell.
+const TOOL_BASH = "/opt/homebrew/bin/bash -c source /Users/me/.claude/shell-snapshots/snapshot-bash-1-x.sh 2>/dev/null || true && eval 'x'"
 // `ps -axww -o pid=,ppid=,time=,args=` with the shell's process under the
-// session's, running `program`.
+// session's, running `program`, beside processes of Claude Code's own.
 const table = (time: string, program = '/usr/bin/tail -f build.log') =>
-  `${SELF} 1 0:50.00 claude\n700 ${SELF} 0:00.10 /bin/bash -c eval 'x'\n701 700 ${time} ${program}\n`
+  `${SELF} 1 0:50.00 claude\n700 ${SELF} 0:00.10 ${TOOL_BASH}\n701 700 ${time} ${program}\n` +
+  // Claude Code's own: never judged.
+  `702 ${SELF} 0:30.00 /bin/sh -c exec 3<&0; "$@"\n703 702 0:09.00 /usr/bin/git cat-file --batch\n704 ${SELF} 0:00.01 caffeinate -i -t 300\n`
 const restartFor = (stopped: string[]) =>
   `${SAME_ACCOUNT}${followUpText({ from: '1', to: '1', stop: undefined, interrupted: false, stopped, restart: true })}\n`
 
@@ -310,18 +314,25 @@ describe('the reopened session', () => {
   })
 })
 
-test('only shells, sleep, tail, grep, cat, caffeinate and ps count as waiting, by the first word of the command line', () => {
-  const procs = (program: string) => tree(`${SELF} 1 0:50.00 claude\n7 ${SELF} 0:00.10 /bin/zsh -c x\n8 7 0:00.10 ${program}\n`, SELF)
-  expect(['/bin/sleep 15', 'tail -f x', 'grep -q done f', '/usr/bin/caffeinate -i'].map(p => onlyWaiting(procs(p)))).toEqual([true, true, true, true])
+test('only shells, sleep, tail, grep, cat and a job follower count as waiting, by the first word of the command line', () => {
+  const procs = (program: string) => tree(`${SELF} 1 0:50.00 claude\n7 ${SELF} 0:00.10 ${TOOL_BASH}\n8 7 0:00.10 ${program}\n`, SELF)
+  expect(['/bin/sleep 15', 'tail -f x', 'grep -q done f', 'cca-job-wait 1-a'].map(p => onlyWaiting(procs(p)))).toEqual([true, true, true, true])
   expect(['/usr/bin/ssh box', 'make ci', 'node server.js', 'python3 run.py', ''].map(p => onlyWaiting(procs(p)))).toEqual([false, false, false, false, false])
+})
+
+test("only the Bash tool's shells are judged: Claude Code's own processes are left out, and finding no shell is not waiting", () => {
+  const procs = tree(`${SELF} 1 0:50.00 claude\n5 ${SELF} 0:01.00 /bin/sh -c exec 3<&0\n6 5 0:02.00 /usr/bin/git cat-file\n7 ${SELF} 0:00.10 ${TOOL_BASH}\n8 7 0:00.10 sleep 60\n`, SELF)
+  expect([...procs.keys()]).toEqual(['7', '8'])
+  expect(onlyWaiting(procs)).toBe(true)
+  expect(onlyWaiting(tree(`${SELF} 1 0:50.00 claude\n5 ${SELF} 0:01.00 /usr/bin/git cat-file\n`, SELF))).toBe(false)
 })
 
 test("ps's CPU times read in seconds, and a tree's use between two samples", () => {
   expect(['0:01.50', '12:03.25', '2:01:00', '1-00:00:01', 'x'].map(cpuSeconds)).toEqual([1.5, 723.25, 7260, 86401, Number.NaN])
-  const before = treeCpu(`1 0 9:00.00\n${SELF} 1 0:50.00\n7 ${SELF} 0:01.00\n8 7 0:02.00\n9 1 5:00.00\n`, SELF)
+  const before = treeCpu(`1 0 9:00.00\n${SELF} 1 0:50.00\n7 ${SELF} 0:01.00 ${TOOL_BASH}\n8 7 0:02.00 x\n9 1 5:00.00\n`, SELF)
   expect([...before]).toEqual([['7', 1], ['8', 2]])
   // 7 used 0.5 s more, 8 ended, 10 started and used 0.25 s.
-  const after = treeCpu(`${SELF} 1 0:51.00\n7 ${SELF} 0:01.50\n10 7 0:00.25\n`, SELF)
+  const after = treeCpu(`${SELF} 1 0:51.00\n7 ${SELF} 0:01.50 ${TOOL_BASH}\n10 7 0:00.25 x\n`, SELF)
   expect(cpuUsed(before, after)).toBe(0.75)
 })
 

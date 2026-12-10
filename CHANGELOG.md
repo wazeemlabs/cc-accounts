@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.41.3 (2026-12-10)
+
+- The restart's program check (0.40.3) judges only the processes of the Bash tool's shells. It judged everything under Claude Code, which keeps git helpers running for the whole session, so any session with a background shell would never have restarted after compaction. Finding no tool shell at all is taken as working.
+
 ## 0.41.2 (2026-12-10)
 
 - A job followed by two shells at once (a `cca job attach` while the first follower still runs) no longer leaves one of them looping forever. Only the latest follower removes the job's folder at the end, and a follower that finds the folder gone exits.
