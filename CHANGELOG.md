@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.41.2 (2026-12-10)
+
+- A job followed by two shells at once (a `cca job attach` while the first follower still runs) no longer leaves one of them looping forever. Only the latest follower removes the job's folder at the end, and a follower that finds the folder gone exits.
+
 ## 0.41.1 (2026-12-10)
 
 - A cca job keeps no second copy of its output. Its folder is removed once a follower has printed its end (the output is then in the session's task output), when it is stopped because its follower was stopped, and a week after an end nobody followed.

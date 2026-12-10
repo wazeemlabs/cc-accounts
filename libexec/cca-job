@@ -102,6 +102,8 @@ sub follow {
   open(my $log, '<', "$dir/log") or die "cca job: cannot read $dir/log: $!\n";
   seek($log, $from, 0);
   while (1) {
+    # Gone: another follower printed the end and removed it.
+    if (!-d $dir) { print "cca job: ended, followed to its end elsewhere\n"; exit 1 }
     my $ended = defined slurp("$dir/status");
     while (defined(my $line = <$log>)) { print $line }
     seek($log, 0, 1);
@@ -109,8 +111,8 @@ sub follow {
       my $status = slurp("$dir/status");
       print "cca job: ended, status $status\n";
       # Its output now lives in this follower's own output: the folder would
-      # only be a second copy.
-      system('rm', '-rf', $dir);
+      # only be a second copy. Left to the latest follower when there are two.
+      system('rm', '-rf', $dir) if (slurp("$dir/follower") // '') eq $$;
       exit($status =~ /^\d+$/ ? $status : 143);
     }
     sleep $TICK;

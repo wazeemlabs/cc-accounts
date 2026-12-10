@@ -38,6 +38,13 @@ check "job stop stops a running job" "cca job $id: stopped" "$("$CCA" job stop "
 gone "$work"; check "its work is gone" "0" "$?"
 wait "$follower"; check "and its follower exits with the stopped status" "143" "$?"
 
+"$CCA" job run 'sleep 2; echo done' > "$LOG.two" 2>&1 & first=$!
+sleep 1; id="$(id_of "$LOG.two")"
+out="$("$CCA" job attach "$id")"; wait "$first"
+# The first sees the status, or the folder already gone: either way it ends.
+check "with two followers, the latest prints the end, both exit, and the folder goes" "cca job: ended, status 0|no" \
+  "$(echo "$out" | tail -1)|$([[ -d "$jobs_dir/$id" ]] && echo yes || echo no)"
+
 check "attach refuses a job that is not there" "cca job: no job nope" "$("$CCA" job attach nope 2>&1)"
 check "run wants the command as one string" "cca job run: give the command as one string" "$("$CCA" job run echo hi 2>&1)"
 
