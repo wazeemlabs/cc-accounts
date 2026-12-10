@@ -46,6 +46,30 @@ check "with two followers, the latest prints the end, both exit, and the folder 
   "$(echo "$out" | tail -1)|$([[ -d "$jobs_dir/$id" ]] && echo yes || echo no)"
 
 check "attach refuses a job that is not there" "cca job: no job nope" "$("$CCA" job attach nope 2>&1)"
-check "run wants the command as one string" "cca job run: give the command as one string" "$("$CCA" job run echo hi 2>&1)"
+check "run wants the command as one string" "cca job run: give the command as one string, or on stdin" "$("$CCA" job run echo hi 2>&1 </dev/null)"
+
+# What the plugin sends for a background call (wrap.ts): the command in a
+# quoted heredoc. Each generated command must run byte-identical through it and
+# straight through bash, compared by output and exit status.
+prop="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/job_property.py" "$CCA" 2>&1)"
+check "a background call's command runs byte-identical through the wrapper and directly" "ok" "$prop"
+
+snapdir="$WORK/shell-snapshots"; mkdir -p "$snapdir"; snap="$snapdir/snapshot-bash-1-x.sh"
+# shellcheck disable=SC2016 # the snapshot's own shell expands $1
+printf 'greet() { printf "hello %%s" "$1"; }\nexport CCA_TEST_EXPORT=carried\n' > "$snap"
+out="$(cd /tmp && bash -c "source $snap; \"$CCA\" job run 'greet there; echo; pwd; echo \$CCA_TEST_EXPORT'; true" 2>&1 | sed 1d | head -3 | paste -sd'|' -)"
+check "the work gets the calling shell's functions from its snapshot, its folder and its exports" "hello there|/tmp|carried" "$out"
+
+"$CCA" job run 'sleep 30 # secret-token-ab12' > "$LOG.ps" 2>&1 & follower=$!
+sleep 1.5; id="$(id_of "$LOG.ps")"
+# shellcheck disable=SC2009 # every process's whole command line, not names
+check "the job's own processes never show its command" "0" \
+  "$(ps -axww -o pid=,args= | grep -v grep | grep "secret-token-ab12" | grep -cv "job run")"
+kill "$follower"; wait "$follower" 2>/dev/null
+
+mkdir -p "$WORK/ro"; chmod 500 "$WORK/ro"
+out="$(CCA_ROOT="$WORK/ro/x" "$CCA" job run 'echo ran anyway; exit 4' 2>&1)"; status=$?
+check "a job whose folder cannot be made runs the command directly, with its status" "4|ran anyway" "$status|$(echo "$out" | grep -v '^cca job:')"
+chmod 700 "$WORK/ro"
 
 finish

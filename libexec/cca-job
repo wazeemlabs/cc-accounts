@@ -2,9 +2,10 @@
 # cca job: run long work outside the Claude Code process, so a restart after
 # compaction or a move to another account does not end it.
 #
-#   cca job run <command>     start <command> (one string, run by bash -c, in
-#                             this folder and environment) and follow it: its
-#                             output streams here, and this exits with its status
+#   cca job run <command>     start <command> (one string; or, with no
+#                             argument, the whole of stdin less one final
+#                             newline) and follow it: its output streams here,
+#                             and this exits with its status
 #   cca job attach <id>       follow a job again from its last lines
 #   cca job stop <id>         stop a job and everything it started
 #   cca job list              the jobs and their states
@@ -21,7 +22,14 @@
 # shells for a restart or a move, and tells the reopened conversation to
 # attach again. A job left with no follower runs to its end.
 #
-# A job's folder, $CCA_ROOT/jobs/<id>: cmd (the command), cwd, log (its
+# The command runs as Claude Code's Bash tool runs one: in this folder and
+# environment, after sourcing the shell snapshot the calling tool shell
+# sourced (its functions and aliases), by eval. It is kept in a file of the
+# job's own (mode 600) and never put on a command line, so no process of the
+# job shows it to `ps`. Where the folder cannot be made (a sandbox that
+# forbids it), the command runs here directly, as it would have without cca.
+#
+# A job's folder, $CCA_ROOT/jobs/<id>: cmd (the command), cwd, snapshot, log (its
 # output), pid (the work's process group), follower (the pid that follows
 # it), keep, status (its exit status, or "stopped", once it has ended).
 use strict;
@@ -29,12 +37,19 @@ use warnings;
 use POSIX qw(setsid WNOHANG);
 use Time::HiRes qw(sleep time);
 use Cwd qw(getcwd);
+use File::Path ();
 
 my $ROOT = ($ENV{CCA_ROOT} || "$ENV{HOME}/.claude-shared/accounts") . '/jobs';
 # How often the supervisor and the follower look, in seconds.
 my $TICK = 1;
 # How long a stopped job gets between TERM and KILL, in seconds.
 my $GRACE = 10;
+# How the work runs, as the Bash tool runs a command: $1 the snapshot to
+# source ('' for none), $2 the file holding the command, read whole (the x
+# keeps its trailing newlines from the command substitution).
+my $RUNNER = 'if [ -n "$1" ]; then source "$1" >/dev/null 2>&1 || true; fi; '
+  . 'shopt -u extglob failglob 2>/dev/null || true; '
+  . 'cca_job_cmd="$(cat "$2"; printf x)"; set --; eval "${cca_job_cmd%x}"';
 
 sub slurp { my ($f) = @_; open(my $h, '<', $f) or return undef; my $s = do { local $/; <$h> }; close $h; $s =~ s/\n\z// if defined $s; $s }
 sub spew { my ($f, $s) = @_; open(my $h, '>', "$f.tmp") or die "cca job: cannot write $f: $!\n"; print $h $s; close $h; rename("$f.tmp", $f) or die "cca job: cannot write $f: $!\n" }
@@ -60,7 +75,6 @@ sub stop_group {
 # for it, stopping it if the follower goes away with no `keep` left.
 sub supervise {
   my ($dir) = @_;
-  my $cmd = slurp("$dir/cmd");
   my $work = fork() // die "cca job: fork failed: $!\n";
   if ($work == 0) {
     setpgrp(0, 0);
@@ -68,7 +82,8 @@ sub supervise {
     open(STDOUT, '>>', "$dir/log");
     open(STDERR, '>&', \*STDOUT);
     chdir(slurp("$dir/cwd") // '/');
-    exec('/bin/bash', '-c', $cmd) or die "cca job: cannot run bash: $!\n";
+    exec('/bin/bash', '-c', $RUNNER, 'cca-job', slurp("$dir/snapshot") // '', "$dir/cmd")
+      or die "cca job: cannot run bash: $!\n";
   }
   spew("$dir/pid", "$work\n");
   while (1) {
@@ -99,14 +114,17 @@ sub follow {
   $| = 1;
   open(my $log, '<', "$dir/log") or die "cca job: cannot read $dir/log: $!\n";
   seek($log, $from, 0);
+  # Whether the last byte printed ended a line, so the end line starts its own.
+  my $at_line_start = 1;
   while (1) {
     # Gone: another follower printed the end and removed it.
     if (!-d $dir) { print "cca job: ended, followed to its end elsewhere\n"; exit 1 }
     my $ended = defined slurp("$dir/status");
-    while (defined(my $line = <$log>)) { print $line }
+    while (defined(my $line = <$log>)) { print $line; $at_line_start = $line =~ /\n\z/ }
     seek($log, 0, 1);
     if ($ended) {
       my $status = slurp("$dir/status");
+      print "\n" unless $at_line_start;
       print "cca job: ended, status $status\n";
       # Its output now lives in this follower's own output: the folder would
       # only be a second copy. Left to the latest follower when there are two.
@@ -136,15 +154,30 @@ sub prune {
   }
 }
 
+# The shell snapshot the calling Bash tool shell sourced, from its command
+# line, which Claude Code writes as `<shell> -c source <snapshot> …`.
+sub caller_snapshot {
+  my $args = `ps -o args= -p @{[getppid()]}` // '';
+  return $args =~ m{\bsource (\S+/shell-snapshots/snapshot-[^\s;]+\.sh)} && -r $1 ? $1 : '';
+}
+
 my $verb = shift(@ARGV) // '';
 if ($verb eq 'run') {
   prune();
-  die "cca job run: give the command as one string\n" unless @ARGV == 1 && length $ARGV[0];
+  my $cmd;
+  if (@ARGV == 1) { $cmd = $ARGV[0] }
+  elsif (!@ARGV && !-t STDIN) { local $/; $cmd = <STDIN> // ''; $cmd =~ s/\n\z// }
+  die "cca job run: give the command as one string, or on stdin\n" unless defined $cmd && length $cmd;
   my $id = POSIX::strftime('%Y%m%d-%H%M%S', localtime) . sprintf('-%04x', int(rand(65536)));
   my $dir = "$ROOT/$id";
-  system('mkdir', '-p', $dir) == 0 or die "cca job: cannot make $dir\n";
-  spew("$dir/cmd", $ARGV[0]);
+  umask(077);
+  unless (eval { File::Path::make_path($dir); spew("$dir/cmd", $cmd); 1 }) {
+    # No folder, no job: the command still runs, here, as it would have.
+    print STDERR "cca job: cannot make $dir; running the command directly\n";
+    exec('/bin/bash', '-c', $cmd) or die "cca job: cannot run bash: $!\n";
+  }
   spew("$dir/cwd", getcwd());
+  spew("$dir/snapshot", caller_snapshot());
   spew("$dir/log", '');
   # The header line the plugin reads from the task's output to know a job.
   print "cca job $id $dir\n";
@@ -159,10 +192,13 @@ if ($verb eq 'run') {
     open(STDIN, '<', '/dev/null');
     open(STDOUT, '>', '/dev/null');
     open(STDERR, '>>', "$dir/supervisor.log");
-    supervise($dir);
+    # A fresh program, so the supervisor's command line is its folder alone.
+    exec($^X, __FILE__, 'supervise', $dir) or die "cca job: cannot start the supervisor: $!\n";
   }
   waitpid($child, 0);
   follow($dir, 0);
+} elsif ($verb eq 'supervise') {
+  supervise($ARGV[0]);
 } elsif ($verb eq 'attach') {
   my $dir = dir_of($ARGV[0]);
   print "cca job $ARGV[0] $dir\n";

@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.42.0 (2026-12-10)
+
+- Every background Bash call runs as a cca job, so a restart after compaction or a move to another account no longer ends background work or waits for it. Once the permission check has allowed the model's command, the plugin runs the same call with the command passed byte for byte to `cca job run` in a quoted heredoc, and every other field as given, the sandbox setting included. The check judges the model's own text; the wrapped text carries it in plain sight. A call the wrap cannot serve runs as it was, and the session log says why. `CCA_JOB_WRAP=off` turns it off.
+- `cca job run` takes the command on stdin, keeps it in a file only the user can read, and runs it as the Bash tool does: in the same folder and environment, after sourcing the calling shell's snapshot (its functions and aliases). No process of the job shows the command. Where its folder cannot be made, as in a sandbox, it runs the command directly.
+- A follower ends output that lacks a final newline with one before its end line.
+
 ## 0.41.4 (2026-12-10)
 
 - A cca job's follower and supervisor no longer rename themselves. On macOS a renamed process showed its environment, a session token among it, in its command line, which every user of the machine can read. The restart now knows a follower by its script, `libexec/cca-job`, as the program an interpreter runs.
