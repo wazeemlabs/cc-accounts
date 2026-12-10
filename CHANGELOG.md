@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.44.2 (2026-12-10)
+
+- Two identical messages from one peer, both unread, both reach the follow-up of a move or a restart. 0.44.1 dropped every unread message whose text appeared anywhere in the transcript's end, so an earlier "Approved: push" read the later ones too, and a stored row marked every identical copy read. A session gets no delivery id, so each text's deliveries are now counted from the rows written after its first copy arrived, and those read its earliest copies.
+
 ## 0.44.1 (2026-12-10)
 
 - A message from another session that the conversation already read is no longer carried into the follow-up of a move or a restart. Reading was judged only by the `session.append` hook, and a plugin that runs first (cc-plugin-sec-default) answers that event without passing it on, so every message would have come back after a restart. The exit now also reads the end of the transcript and drops each message a stored row or a dequeued record already carries. A message still waiting in the queue is carried.

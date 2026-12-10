@@ -112,26 +112,68 @@ const bookFile = (root: string, sessionId: string) => `${dirOf(root)}/${sessionI
 // How much of the transcript's end is read for the rows that carried messages.
 export const READ_TAIL_BYTES = 8 * 1024 * 1024
 
-// The text of every row of the transcript's end that carried a delivery to the
-// conversation: a user row, an attachment (a message delivered mid-turn) and
-// the queue record of a message taken off the queue. A message waiting in the
-// queue is in an `enqueue` record only, so it does not count as read.
-export function deliveredText(tail: string): string {
-  const texts: string[] = []
+// A row of the transcript's end that carried a delivery to the conversation,
+// and when it was written.
+export type Delivered = { kind: 'user' | 'taken' | 'attachment'; text: string; at: number }
+
+// The rows of the transcript's end that carried a delivery: a user row (one
+// delivered between turns), a queue record of a message taken off the queue,
+// and an attachment (one delivered mid-turn). A message waiting in the queue
+// is in an `enqueue` record only, so it does not count. A row with no time
+// cannot be placed after a message, so it is left out.
+export function deliveredRows(tail: string): Delivered[] {
+  const rows: Delivered[] = []
   for (const line of tail.split('\n')) {
     if (line === '') continue
-    let row: { type?: unknown; operation?: unknown; content?: unknown; message?: { content?: unknown }; attachment?: { prompt?: unknown } }
+    let row: { type?: unknown; operation?: unknown; content?: unknown; timestamp?: unknown; message?: { content?: unknown }; attachment?: { prompt?: unknown } }
     try {
       row = JSON.parse(line)
     } catch {
       // The first line of a tail cut mid-row.
       continue
     }
-    if (row.type === 'user') texts.push(rowText(row.message?.content))
-    else if (row.type === 'attachment' && typeof row.attachment?.prompt === 'string') texts.push(row.attachment.prompt)
-    else if (row.type === 'queue-operation' && row.operation !== 'enqueue' && typeof row.content === 'string') texts.push(row.content)
+    const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN
+    if (Number.isNaN(at)) continue
+    if (row.type === 'user') rows.push({ kind: 'user', text: rowText(row.message?.content), at })
+    else if (row.type === 'attachment' && typeof row.attachment?.prompt === 'string') rows.push({ kind: 'attachment', text: row.attachment.prompt, at })
+    else if (row.type === 'queue-operation' && row.operation !== 'enqueue' && typeof row.content === 'string') rows.push({ kind: 'taken', text: row.content, at })
   }
-  return texts.join('\n')
+  return rows
+}
+
+// The kept messages no row shows delivered, in the order they came. Peers
+// send identical texts on purpose (a resend, the same short approval), so a
+// text is counted, never just matched. One delivery leaves a user row, a
+// taken record, or an attachment with or without its taken record (as
+// Claude Code 2.1.341 writes them), so the deliveries of one text are its
+// user rows plus the larger of its taken records and attachments. Only rows
+// written after the first kept copy count, and the queue delivers in order,
+// so those deliveries are its earliest copies.
+export function stillUnread(unread: readonly Unread[], rows: readonly Delivered[]): string[] {
+  const copies = new Map<string, Unread[]>()
+  for (const message of unread) copies.set(message.text, [...(copies.get(message.text) ?? []), message])
+  const read = new Set<string>()
+  for (const [text, kept] of copies) {
+    const first = Math.min(...kept.map(message => message.at))
+    const after = rows.filter(row => row.at >= first && row.text.includes(text))
+    const count = (kind: Delivered['kind']) => after.filter(row => row.kind === kind).length
+    const delivered = count('user') + Math.max(count('taken'), count('attachment'))
+    for (const message of [...kept].sort((x, y) => x.at - y.at).slice(0, delivered)) read.add(message.id)
+  }
+  return unread.filter(message => !read.has(message.id)).map(message => message.text)
+}
+
+// The inbox less the messages one stored row delivered: as many copies of a
+// text as the row holds, earliest first, so an identical message that came
+// later stays unread.
+export function withoutDelivered(inbox: readonly Unread[], row: string): Unread[] {
+  const read = new Set<string>()
+  for (const text of new Set(inbox.map(message => message.text))) {
+    const held = row.split(text).length - 1
+    const copies = inbox.filter(message => message.text === text).sort((x, y) => x.at - y.at)
+    for (const message of copies.slice(0, held)) read.add(message.id)
+  }
+  return inbox.filter(message => !read.has(message.id))
 }
 
 // Takes every unread message off this conversation's inbox, for the follow-up
@@ -146,8 +188,7 @@ export async function takeUnread($: EngineInterface, root: string, shared: strin
   if (removed.exitCode !== 0) throw new Error(`could not empty ${file}: ${removed.stderr.trim()}`)
   const tail = await runOnTranscript($, shared, sessionId, `tail -c ${READ_TAIL_BYTES} "$f"`)
   // With no transcript to check, every message is passed on: a repeat is better than a loss.
-  const delivered = tail.exitCode === 0 ? deliveredText(tail.stdout) : ''
-  return unread.map(message => message.text).filter(text => !delivered.includes(text))
+  return stillUnread(unread, tail.exitCode === 0 ? deliveredRows(tail.stdout) : [])
 }
 
 // Removes inboxes and address books untouched for INBOX_DAYS: their
@@ -258,7 +299,7 @@ export function registerInbox(on: On): void {
     const text = rowText(e.message.content)
     await serially(async () => {
       const inbox = await readJson<Unread[]>($, file, [])
-      const left = inbox.filter(message => !text.includes(message.text))
+      const left = withoutDelivered(inbox, text)
       if (left.length === inbox.length) return
       if (left.length === 0) {
         const removed = await run($, ['rm', '-f', file])

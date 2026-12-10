@@ -1,7 +1,7 @@
 // Messages from other sessions survive a move or a restart (inbox.ts).
 import { describe, expect, test } from 'claude-code/testing'
 import { followUpText } from '../hooks/usage'
-import { deliveredText, fromAddress, route, rowText } from '../hooks/inbox'
+import { deliveredRows, fromAddress, route, rowText, stillUnread, withoutDelivered } from '../hooks/inbox'
 import { HOME, ROOT, SESSION, START, SWITCH, TERMINAL, world } from './world'
 
 const SHARED = `${HOME}/.claude-shared`
@@ -63,15 +63,30 @@ describe('a message delivered and not yet read', () => {
     const queued = envelope(PEER_SOCKET, 'still queued')
     await $.session.receive({ origin: peerOrigin, text: read })
     await $.session.receive({ origin: peerOrigin, text: queued })
+    const now = new Date(w.clock.now()).toISOString()
     w.transcript.tail = [
-      JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: queued }),
-      JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: read } }),
+      JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: queued, timestamp: now }),
+      JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: read }, timestamp: now }),
     ].join('\n') + '\n'
     await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] })
     await w.clock.advance(0)
     const request = w.files.get(SWITCH) ?? ''
     expect(request).toContain('still queued')
     expect(request).not.toContain('already read')
+  })
+
+  test('two identical texts from one peer, both unread, both reach the follow-up, though the same text was read before', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    const text = envelope(PEER_SOCKET, 'Approved: push')
+    const before = new Date(w.clock.now() - 60_000).toISOString()
+    await $.session.receive({ origin: peerOrigin, text })
+    await w.clock.advance(1000)
+    await $.session.receive({ origin: peerOrigin, text })
+    w.transcript.tail = JSON.stringify({ type: 'user', message: { content: text }, timestamp: before }) + '\n'
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] })
+    await w.clock.advance(0)
+    expect((w.files.get(SWITCH) ?? '').split('Approved: push').length - 1).toBe(2)
   })
 
   test('a message a hook consumed, or one from a subagent, is not kept', async ($, on) => {
@@ -173,15 +188,44 @@ test('a follow-up with unread messages alone still asks the reopened conversatio
   expect(text).toBe('[cc-accounts] This message from other sessions reached this session before it moved to the 2 account and was not read yet:\n\nm1')
 })
 
-test("the transcript's delivered text: user rows, attachments and dequeued records, never a queued one", () => {
+test("the transcript's delivery rows: user rows, attachments and taken records with their time, never a queued one or an undated one", () => {
+  const t = '2026-12-10T18:00:00.000Z'
   const tail = [
-    '{"type":"user","message":{"content":"typed"}}',
-    '{"type":"attachment","attachment":{"prompt":"mid-turn"}}',
-    '{"type":"queue-operation","operation":"remove","content":"taken"}',
-    '{"type":"queue-operation","operation":"enqueue","content":"waiting"}',
+    `{"type":"user","message":{"content":"typed"},"timestamp":"${t}"}`,
+    `{"type":"attachment","attachment":{"prompt":"mid-turn"},"timestamp":"${t}"}`,
+    `{"type":"queue-operation","operation":"remove","content":"taken","timestamp":"${t}"}`,
+    `{"type":"queue-operation","operation":"enqueue","content":"waiting","timestamp":"${t}"}`,
+    '{"type":"user","message":{"content":"undated"}}',
     'half a row',
   ].join('\n')
-  const text = deliveredText(tail)
-  for (const seen of ['typed', 'mid-turn', 'taken']) expect(text).toContain(seen)
-  expect(text).not.toContain('waiting')
+  const at = Date.parse(t)
+  expect(deliveredRows(tail)).toEqual([
+    { kind: 'user', text: 'typed', at },
+    { kind: 'attachment', text: 'mid-turn', at },
+    { kind: 'taken', text: 'taken', at },
+  ])
+})
+
+describe('identical messages are counted, never merged', () => {
+  const m = (id: string, at: number, text = 'Approved: push') => ({ id, at, text })
+  test('two identical texts from one peer, both unread, are both carried', () => {
+    expect(stillUnread([m('a', 10), m('b', 20)], [])).toEqual(['Approved: push', 'Approved: push'])
+  })
+  test('an earlier identical message, read before these came, reads none of them', () => {
+    const rows = [{ kind: 'user' as const, text: 'Approved: push', at: 5 }]
+    expect(stillUnread([m('a', 10), m('b', 20)], rows)).toEqual(['Approved: push', 'Approved: push'])
+  })
+  test("one delivery's attachment and taken record read one copy, the earliest", () => {
+    const rows = [{ kind: 'attachment' as const, text: 'x Approved: push y', at: 30 }, { kind: 'taken' as const, text: 'Approved: push', at: 31 }]
+    expect(stillUnread([m('b', 20), m('a', 10), m('c', 25, 'other')], rows)).toEqual(['Approved: push', 'other'])
+  })
+  test('a user row and a taken record are two deliveries', () => {
+    const rows = [{ kind: 'user' as const, text: 'Approved: push', at: 30 }, { kind: 'taken' as const, text: 'Approved: push', at: 31 }]
+    expect(stillUnread([m('a', 10), m('b', 20)], rows)).toEqual([])
+  })
+  test('a stored row marks as many copies read as it holds, earliest first', () => {
+    const inbox = [m('b', 20), m('a', 10), m('c', 30, 'other')]
+    expect(withoutDelivered(inbox, 'Approved: push').map(x => x.id)).toEqual(['b', 'c'])
+    expect(withoutDelivered(inbox, 'Approved: push\n\nApproved: push').map(x => x.id)).toEqual(['c'])
+  })
 })
