@@ -9,6 +9,9 @@
 #   cca job stop <id>         stop a job and everything it started
 #   cca job list              the jobs and their states
 #
+# A job's folder goes once a follower has printed its end, when the job is
+# stopped because its follower was, and a week after an end nobody followed.
+#
 # Run `cca job run` as a background Bash call. The work runs in its own
 # session, under a supervisor that is not a child of Claude Code. The shell
 # Claude Code tracks only follows it, so ending that shell ends nothing by
@@ -76,6 +79,8 @@ sub supervise {
       spew("$dir/status", -e "$dir/stopped" ? "stopped\n" : "$code\n");
       # The work's own children may outlive it; they go with it.
       kill('TERM', -$work);
+      # Stopped because its follower was stopped: nobody comes back for it.
+      system('rm', '-rf', $dir) if (slurp("$dir/stopped") // '') eq 'follower gone';
       exit 0;
     }
     my $follower = slurp("$dir/follower");
@@ -103,6 +108,9 @@ sub follow {
     if ($ended) {
       my $status = slurp("$dir/status");
       print "cca job: ended, status $status\n";
+      # Its output now lives in this follower's own output: the folder would
+      # only be a second copy.
+      system('rm', '-rf', $dir);
       exit($status =~ /^\d+$/ ? $status : 143);
     }
     sleep $TICK;
@@ -118,8 +126,19 @@ sub tail_offset {
   $ends[0]
 }
 
+# Drops the folders of jobs that ended over a week ago with nobody following
+# them, whose output nobody came back for.
+sub prune {
+  opendir(my $h, $ROOT) or return;
+  for my $id (grep { !/^\./ } readdir $h) {
+    my $status = "$ROOT/$id/status";
+    system('rm', '-rf', "$ROOT/$id") if -e $status && -M $status > 7;
+  }
+}
+
 my $verb = shift(@ARGV) // '';
 if ($verb eq 'run') {
+  prune();
   die "cca job run: give the command as one string\n" unless @ARGV == 1 && length $ARGV[0];
   my $id = POSIX::strftime('%Y%m%d-%H%M%S', localtime) . sprintf('-%04x', int(rand(65536)));
   my $dir = "$ROOT/$id";

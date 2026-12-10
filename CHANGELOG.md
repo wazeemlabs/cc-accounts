@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.41.1 (2026-12-10)
+
+- A cca job keeps no second copy of its output. Its folder is removed once a follower has printed its end (the output is then in the session's task output), when it is stopped because its follower was stopped, and a week after an end nobody followed.
+
 ## 0.41.0 (2026-12-10)
 
 - `cca job run '<command>'` runs long work outside the Claude Code process, under a supervisor of its own. Run it as a background Bash call: the shell Claude Code tracks only follows the work, printing its output and exiting with its status. A restart after compaction or a move to another account now ends that shell at once, however recently it wrote, and leaves the work running. The reopened conversation is told the job's id and to follow it again with `cca job attach <id>`. Stopping the shell in the session still stops the work, as the supervisor stops a job whose follower is gone unless the plugin kept it first. `cca job stop <id>` and `cca job list` manage jobs by hand.

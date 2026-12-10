@@ -13,13 +13,14 @@ gone() { for _ in $(seq 1 40); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.
 out="$(cd /tmp && "$CCA" job run 'echo one; pwd; echo two >&2; exit 3' 2>&1)"; status=$?
 check "run streams the work's output, both streams, in the folder it was run from, and exits with its status" \
   "3|one|/tmp|two|cca job: ended, status 3" "$status|$(echo "$out" | sed 1d | paste -sd'|' -)"
+check "a job followed to its end leaves no folder behind" "0" "$(find "$jobs_dir" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
 check "its first line names the job and its folder" "1" "$(echo "$out" | head -1 | grep -c "^cca job [0-9-]*-[0-9a-f]* $jobs_dir/")"
 
 "$CCA" job run 'echo start; sleep 60' > "$LOG.stop" 2>&1 & follower=$!
 sleep 1.5; id="$(id_of "$LOG.stop")"; work="$(cat "$jobs_dir/$id/pid")"
 kill "$follower"
 gone "$work"; check "stopping the follower stops the work" "0" "$?"
-sleep 1.5; check "and the job is recorded as stopped" "stopped" "$(cat "$jobs_dir/$id/status")"
+sleep 1.5; check "and its folder goes, as nobody will follow it again" "no" "$([[ -d "$jobs_dir/$id" ]] && echo yes || echo no)"
 
 # shellcheck disable=SC2016 # the job's own shell expands $i
 "$CCA" job run 'for i in 1 2 3 4; do echo line$i; sleep 1; done' > "$LOG.keep" 2>&1 & follower=$!
