@@ -25,6 +25,9 @@
 #   cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>
 #                              count one call a client outside Claude Code made
 #                              (an LLM bridge) in the day's project budgets
+#   cca job run '<command>'    run long work outside the session, so a restart or
+#                              a move does not end it; run it as a background
+#                              Bash call (also: attach <id>, stop <id>, list)
 #   cca version | help
 #
 # Inside a session, /account <name> moves the conversation to <name> once its
@@ -503,6 +506,7 @@ edit_everywhere() {
 
 case "${1:-}" in
   "") list ;;
+  job) shift; CCA_ROOT="$ROOT" exec /usr/bin/perl "$LIBEXEC/cca-job" "$@" ;;
   usage)
     [[ $# -eq 1 ]] || die "usage: cca usage"
     exec python3 -I "$LIBEXEC/cca-usage" status --root "$ROOT" --table "$TABLE" --start "$(start_name)"

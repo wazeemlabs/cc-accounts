@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.41.0 (2026-12-10)
+
+- `cca job run '<command>'` runs long work outside the Claude Code process, under a supervisor of its own. Run it as a background Bash call: the shell Claude Code tracks only follows the work, printing its output and exiting with its status. A restart after compaction or a move to another account now ends that shell at once, however recently it wrote, and leaves the work running. The reopened conversation is told the job's id and to follow it again with `cca job attach <id>`. Stopping the shell in the session still stops the work, as the supervisor stops a job whose follower is gone unless the plugin kept it first. `cca job stop <id>` and `cca job list` manage jobs by hand.
+
 ## 0.40.3 (2026-12-10)
 
 - A restart after compaction ends a background shell only when every process under the session is a program that only waits: a shell, sleep, tail, grep, cat, caffeinate or ps. Before, a quiet output file and an idle CPU were enough, so on 10 Dec 2026 a restart ended `make ci > ci.log`, whose tests ran on a remote box over ssh for half an hour while the Mac looked idle. A dev server, a make, an ssh or any other program now holds the restart until it ends.

@@ -4,6 +4,7 @@ import { describe, expect, test, type Engine } from 'claude-code/testing'
 import { followUpText } from '../hooks/usage'
 import { IDLE_SAMPLE_MS, QUIET_MS, cpuSeconds, cpuUsed, onlyWaiting, tree, treeCpu } from '../hooks/passive'
 import { SETTLE_MS, megabytes } from '../hooks/refresh'
+import { parseHeader } from '../hooks/jobs'
 import { SCOUT, SELF, SESSION, SHELL, START, SWITCH, TASKS, TERMINAL, endTurn, startTurn, turn, world } from './world'
 
 const SAME_ACCOUNT = `1 ${SESSION}\n`
@@ -141,6 +142,40 @@ describe('a session restarts after its compaction', () => {
       expect(w.debug).toContain('restart after compaction waits: a background shell is working.')
     })
   }
+
+  test('a shell following a cca job restarts it at once, however recently it wrote: the job is kept, and the reopened conversation told how to follow it again', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await startServer($, w)
+    const dir = '/Users/me/.claude-shared/accounts/jobs/20261210-1-ab12'
+    w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\nmake ci output\n`)
+    w.mtimes.set(SERVER_OUT, w.clock.now())
+    w.cpu.tables.push(table('0:00.10', 'cca-job-wait 20261210-1-ab12'))
+    await $.session.compact({ trigger: 'manual', messages })
+    await w.clock.advance(0)
+    await w.clock.advance(IDLE_SAMPLE_MS)
+    await w.clock.advance(0)
+    expect(w.files.get(`${dir}/keep`)).toBe('')
+    expect(w.ran).toEqual(['TaskStop b7', 'exit'])
+    expect(w.files.get(SWITCH)).toContain('shell "dev server", whose work still runs as cca job 20261210-1-ab12 (follow it again with a background Bash call of `cca job attach 20261210-1-ab12`)')
+  })
+
+  test('a job that cannot be kept holds the restart, and its follower is not stopped', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await startServer($, w)
+    const dir = '/locked/jobs/20261210-1-ab12'
+    w.failWrites.add('/locked/')
+    w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\n`)
+    w.mtimes.set(SERVER_OUT, w.clock.now())
+    w.cpu.tables.push(table('0:00.10', 'cca-job-wait 20261210-1-ab12'))
+    await $.session.compact({ trigger: 'manual', messages })
+    await w.clock.advance(0)
+    await w.clock.advance(IDLE_SAMPLE_MS)
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    expect(w.logs.some(line => line.includes('could not keep cca job 20261210-1-ab12'))).toBe(true)
+  })
 
   test('a shell that wrote within ten minutes holds it', async ($, on) => {
     const w = world(on, TERMINAL)
@@ -288,6 +323,11 @@ test("ps's CPU times read in seconds, and a tree's use between two samples", () 
   // 7 used 0.5 s more, 8 ended, 10 started and used 0.25 s.
   const after = treeCpu(`${SELF} 1 0:51.00\n7 ${SELF} 0:01.50\n10 7 0:00.25\n`, SELF)
   expect(cpuUsed(before, after)).toBe(0.75)
+})
+
+test("a job's header names its id and folder; any other first line is no job", () => {
+  expect(parseHeader('cca job 20261210-195811-c9b6 /Users/me/jobs/20261210-195811-c9b6\n')).toEqual({ id: '20261210-195811-c9b6', dir: '/Users/me/jobs/20261210-195811-c9b6' })
+  expect(['ready on :3000', 'cca job x relative/dir', 'cca job  /a', ''].map(parseHeader)).toEqual([undefined, undefined, undefined, undefined])
 })
 
 test('megabytes round to whole ones', () => {

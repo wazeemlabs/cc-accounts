@@ -5,6 +5,7 @@
 import type { EngineInterface } from 'claude-code'
 import { elsewhere, isLostWatch, readNotes } from './artifacts'
 import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
+import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
 import { describeError, record, run, type Context } from './context'
 import { keptFile, writeKept } from './keep'
@@ -309,6 +310,8 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
   state.ending = true
   state.cutTurn = false
   const { exit, target, from, stop, restart } = pending
+  // The cca jobs whose followers this switch ends: their work runs on.
+  let kept: Job[] = []
   try {
     await save($, state)
     // What the reopened conversation is told, as things stand now: the work a
@@ -339,7 +342,12 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     // starting one that runs already changes nothing). A person who forced a
     // switch knows the work it stopped.
     const named = stop === undefined ? [...ends, ...ended.watches] : all
-    const stopped = named.filter(task => !isLostWatch(task.description, left)).map(nameTask)
+    // A shell that follows a cca job is kept running before its follower
+    // ends, by /exit's stops or by the signals that end a stream session.
+    const jobs = await jobsOf($, all)
+    kept = [...jobs.values()]
+    await keepJobs($, kept)
+    const stopped = named.filter(task => !isLostWatch(task.description, left)).map(task => nameStopped(task, jobs.get(task.id)))
     // Only /exit asks about running work; the signals that end a stream
     // session do not, and a stream switch that cannot end the process runs on
     // with its work.
@@ -349,6 +357,11 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     })
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
+    // The session runs on: a TaskStop of a job's follower stops its work again.
+    for (const job of kept) {
+      const removed = await run($, ['rm', '-f', `${job.dir}/keep`])
+      if (removed.exitCode !== 0) $.ui.log(`cca job ${job.id} keeps running when its follower is stopped: ${removed.stderr.trim()}`)
+    }
   } finally {
     state.ending = false
   }

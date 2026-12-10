@@ -1,0 +1,167 @@
+#!/usr/bin/perl
+# cca job: run long work outside the Claude Code process, so a restart after
+# compaction or a move to another account does not end it.
+#
+#   cca job run <command>     start <command> (one string, run by bash -c, in
+#                             this folder and environment) and follow it: its
+#                             output streams here, and this exits with its status
+#   cca job attach <id>       follow a job again from its last lines
+#   cca job stop <id>         stop a job and everything it started
+#   cca job list              the jobs and their states
+#
+# Run `cca job run` as a background Bash call. The work runs in its own
+# session, under a supervisor that is not a child of Claude Code. The shell
+# Claude Code tracks only follows it, so ending that shell ends nothing by
+# itself. The supervisor stops the work when its follower is gone, so
+# TaskStop still stops a job, unless the cc-accounts plugin first left a
+# `keep` file in the job's folder: it does that before it ends the session's
+# shells for a restart or a move, and tells the reopened conversation to
+# attach again. A job left with no follower runs to its end.
+#
+# A job's folder, $CCA_ROOT/jobs/<id>: cmd (the command), cwd, log (its
+# output), pid (the work's process group), follower (the pid that follows
+# it), keep, status (its exit status, or "stopped", once it has ended).
+use strict;
+use warnings;
+use POSIX qw(setsid WNOHANG);
+use Time::HiRes qw(sleep time);
+use Cwd qw(getcwd);
+
+my $ROOT = ($ENV{CCA_ROOT} || "$ENV{HOME}/.claude-shared/accounts") . '/jobs';
+# How often the supervisor and the follower look, in seconds.
+my $TICK = 1;
+# How long a stopped job gets between TERM and KILL, in seconds.
+my $GRACE = 10;
+
+sub slurp { my ($f) = @_; open(my $h, '<', $f) or return undef; my $s = do { local $/; <$h> }; close $h; $s =~ s/\n\z// if defined $s; $s }
+sub spew { my ($f, $s) = @_; open(my $h, '>', "$f.tmp") or die "cca job: cannot write $f: $!\n"; print $h $s; close $h; rename("$f.tmp", $f) or die "cca job: cannot write $f: $!\n" }
+sub alive { my ($pid) = @_; defined $pid && $pid =~ /^\d+$/ && kill(0, $pid) }
+sub dir_of {
+  my ($id) = @_;
+  die "cca job: no job id given\n" unless defined $id && $id =~ /^[\w.-]+$/;
+  my $dir = "$ROOT/$id";
+  die "cca job: no job $id\n" unless -d $dir;
+  $dir
+}
+
+# Stops the job's process group: TERM, then KILL after the grace.
+sub stop_group {
+  my ($pgid) = @_;
+  return unless alive($pgid);
+  kill('TERM', -$pgid);
+  for (1 .. $GRACE / 0.25) { return unless kill(0, -$pgid); sleep 0.25 }
+  kill('KILL', -$pgid);
+}
+
+# The supervisor: starts the work in a process group of its own and waits
+# for it, stopping it if the follower goes away with no `keep` left.
+sub supervise {
+  my ($dir) = @_;
+  $0 = 'cca-job-supervise ' . (split m{/}, $dir)[-1];
+  my $cmd = slurp("$dir/cmd");
+  my $work = fork() // die "cca job: fork failed: $!\n";
+  if ($work == 0) {
+    setpgrp(0, 0);
+    open(STDIN, '<', '/dev/null');
+    open(STDOUT, '>>', "$dir/log");
+    open(STDERR, '>&', \*STDOUT);
+    chdir(slurp("$dir/cwd") // '/');
+    exec('/bin/bash', '-c', $cmd) or die "cca job: cannot run bash: $!\n";
+  }
+  spew("$dir/pid", "$work\n");
+  while (1) {
+    my $done = waitpid($work, WNOHANG);
+    if ($done == $work) {
+      my $code = $? & 127 ? 128 + ($? & 127) : $? >> 8;
+      spew("$dir/status", -e "$dir/stopped" ? "stopped\n" : "$code\n");
+      # The work's own children may outlive it; they go with it.
+      kill('TERM', -$work);
+      exit 0;
+    }
+    my $follower = slurp("$dir/follower");
+    if (!-e "$dir/keep" && !alive($follower)) {
+      spew("$dir/stopped", "follower gone\n");
+      stop_group($work);
+    }
+    sleep $TICK;
+  }
+}
+
+# Follows a job: prints its log from `from` on and exits with its status.
+sub follow {
+  my ($dir, $from) = @_;
+  $0 = 'cca-job-wait ' . (split m{/}, $dir)[-1];
+  spew("$dir/follower", "$$\n");
+  unlink("$dir/keep");
+  $| = 1;
+  open(my $log, '<', "$dir/log") or die "cca job: cannot read $dir/log: $!\n";
+  seek($log, $from, 0);
+  while (1) {
+    my $ended = defined slurp("$dir/status");
+    while (defined(my $line = <$log>)) { print $line }
+    seek($log, 0, 1);
+    if ($ended) {
+      my $status = slurp("$dir/status");
+      print "cca job: ended, status $status\n";
+      exit($status =~ /^\d+$/ ? $status : 143);
+    }
+    sleep $TICK;
+  }
+}
+
+# Where to start following again: the last `lines` lines of the log.
+sub tail_offset {
+  my ($file, $lines) = @_;
+  open(my $h, '<', $file) or return 0;
+  my @ends = (0);
+  while (<$h>) { push @ends, tell($h); shift @ends if @ends > $lines + 1 }
+  $ends[0]
+}
+
+my $verb = shift(@ARGV) // '';
+if ($verb eq 'run') {
+  die "cca job run: give the command as one string\n" unless @ARGV == 1 && length $ARGV[0];
+  my $id = POSIX::strftime('%Y%m%d-%H%M%S', localtime) . sprintf('-%04x', int(rand(65536)));
+  my $dir = "$ROOT/$id";
+  system('mkdir', '-p', $dir) == 0 or die "cca job: cannot make $dir\n";
+  spew("$dir/cmd", $ARGV[0]);
+  spew("$dir/cwd", getcwd());
+  spew("$dir/log", '');
+  # The header line the plugin reads from the task's output to know a job.
+  print "cca job $id $dir\n";
+  # The follower's pid is written before the supervisor starts, so it never
+  # sees a job with no follower.
+  spew("$dir/follower", "$$\n");
+  my $child = fork() // die "cca job: fork failed: $!\n";
+  if ($child == 0) {
+    setsid();
+    my $grandchild = fork() // exit 1;
+    exit 0 if $grandchild;
+    open(STDIN, '<', '/dev/null');
+    open(STDOUT, '>', '/dev/null');
+    open(STDERR, '>>', "$dir/supervisor.log");
+    supervise($dir);
+  }
+  waitpid($child, 0);
+  follow($dir, 0);
+} elsif ($verb eq 'attach') {
+  my $dir = dir_of($ARGV[0]);
+  print "cca job $ARGV[0] $dir\n";
+  follow($dir, tail_offset("$dir/log", 20));
+} elsif ($verb eq 'stop') {
+  my $dir = dir_of($ARGV[0]);
+  spew("$dir/stopped", "stopped by cca job stop\n");
+  stop_group(slurp("$dir/pid"));
+  print "cca job $ARGV[0]: stopped\n";
+} elsif ($verb eq 'list') {
+  opendir(my $h, $ROOT) or exit 0;
+  for my $id (sort grep { !/^\./ } readdir $h) {
+    my $status = slurp("$ROOT/$id/status");
+    my $state = defined $status ? "ended ($status)" : alive(slurp("$ROOT/$id/pid")) ? 'running' : 'gone';
+    my $cmd = slurp("$ROOT/$id/cmd") // '';
+    $cmd =~ s/\s+/ /g;
+    printf "%s  %-14s %s\n", $id, $state, length $cmd > 80 ? substr($cmd, 0, 77) . '...' : $cmd;
+  }
+} else {
+  die "usage: cca job run <command> | attach <id> | stop <id> | list\n";
+}

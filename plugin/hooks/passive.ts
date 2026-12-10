@@ -21,6 +21,7 @@
 // restart. That costs only memory freed later; ending it could cost the work.
 import type { EngineInterface } from 'claude-code'
 import type { Task } from './background'
+import { jobOf } from './jobs'
 
 export const QUIET_MS = 10 * 60_000
 export const IDLE_SAMPLE_MS = 10_000
@@ -31,7 +32,9 @@ export const IDLE_CPU_S = 0.2
 // own, running as it is taken. A helper it runs for
 // a moment (a git call) is not listed: it holds the restart to the next turn's
 // end, which costs nothing.
-export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'caffeinate', 'ps'])
+// cca-job-wait follows a cca job (jobs.ts), whose work runs outside this
+// process and goes on when the follower ends.
+export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'caffeinate', 'ps', 'cca-job-wait'])
 
 // ps's cumulative CPU time, `[[dd-]hh:]mm:ss[.ss]`, in seconds; NaN for
 // anything else.
@@ -102,6 +105,9 @@ export async function shellsWait($: EngineInterface, shells: readonly Task[], ro
   const now = await $.clock.now()
   for (const shell of shells) {
     if (shell.output === undefined) return false
+    // A job's follower prints the work's output as it comes: ending it loses
+    // nothing however recently it wrote.
+    if ((await jobOf($, shell)) !== undefined) continue
     // Unreadable (gone, refused): taken as working, as said above.
     const stat = await $.fs.stat(shell.output).catch(() => undefined)
     if (stat?.kind !== 'file' || now - stat.mtimeMs < QUIET_MS) return false

@@ -274,6 +274,17 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     if (e.argv[0] === 'python3' && (e.argv[1] ?? '').endsWith('/footprint.py')) {
       return memory.bytes > 0 ? { value: { exitCode: 0, stdout: `${memory.bytes}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } : done(1, 'proc_pid_rusage failed')
     }
+    // head -n 1 <file>: its first line.
+    if (e.argv[0] === 'head') {
+      const text = files.get(e.argv[3] ?? '')
+      return text === undefined ? done(1, 'No such file or directory') : { value: { exitCode: 0, stdout: `${text.split('\n')[0]}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (e.argv[0] === 'touch') {
+      const file = e.argv[1] ?? ''
+      if ([...failWrites].some(prefix => file.startsWith(prefix))) return done(1, `touch: ${file}: Permission denied`)
+      files.set(file, files.get(file) ?? '')
+      return done(0)
+    }
     // mkdir -p <folder>: the files map has no folders to make.
     if (e.argv[0] === 'mkdir') return done(0)
     if (e.argv[0] === 'rm') {
