@@ -288,7 +288,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       released.push(e.argv[2] ?? '')
       return done(0)
     }
-    if (e.argv[0] === 'ps' && e.argv[2] === 'pid=,ppid=,time=') {
+    if (e.argv[0] === 'ps' && e.argv[3] === 'pid=,ppid=,time=,args=') {
       // Each call reads the next table a test set, then the last again.
       const stdout = (cpu.tables.length > 1 ? cpu.tables.shift() : cpu.tables[0]) ?? ''
       return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }

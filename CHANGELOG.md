@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.40.3 (2026-12-10)
+
+- A restart after compaction ends a background shell only when every process under the session is a program that only waits: a shell, sleep, tail, grep, cat, caffeinate or ps. Before, a quiet output file and an idle CPU were enough, so on 10 Dec 2026 a restart ended `make ci > ci.log`, whose tests ran on a remote box over ssh for half an hour while the Mac looked idle. A dev server, a make, an ssh or any other program now holds the restart until it ends.
+
 ## 0.40.2 (2026-12-09)
 
 - A switch's stops before the exit now happen only in a terminal, where `/exit` would ask about running work. A stream session is ended by signals, which ask no one, so its work is no longer stopped first. Before, a stream switch that could not end the process left the session running with its background work already killed, while the log said it ran on as it was.

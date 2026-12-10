@@ -2,7 +2,7 @@
 // its process holds, only where nothing would be lost (refresh.ts).
 import { describe, expect, test, type Engine } from 'claude-code/testing'
 import { followUpText } from '../hooks/usage'
-import { IDLE_SAMPLE_MS, QUIET_MS, cpuSeconds, cpuUsed, treeCpu } from '../hooks/passive'
+import { IDLE_SAMPLE_MS, QUIET_MS, cpuSeconds, cpuUsed, onlyWaiting, tree, treeCpu } from '../hooks/passive'
 import { SETTLE_MS, megabytes } from '../hooks/refresh'
 import { SCOUT, SELF, SESSION, SHELL, START, SWITCH, TASKS, TERMINAL, endTurn, startTurn, turn, world } from './world'
 
@@ -13,8 +13,10 @@ const messages = [{ role: 'user' as const, text: 'go', toolUses: [] }]
 const SERVER_OUT = `${TASKS}/b7.output`
 const SERVER = { id: 'b7', type: 'shell', description: 'dev server', output: SERVER_OUT }
 const LOG_WATCH = { id: 'm9', type: 'monitor', description: 'until the build log says done' }
-// `ps -axo pid=,ppid=,time=` with the server's process under the session's.
-const table = (time: string) => `${SELF} 1 0:50.00\n700 ${SELF} 0:00.10\n701 700 ${time}\n`
+// `ps -axww -o pid=,ppid=,time=,args=` with the shell's process under the
+// session's, running `program`.
+const table = (time: string, program = '/usr/bin/tail -f build.log') =>
+  `${SELF} 1 0:50.00 claude\n700 ${SELF} 0:00.10 /bin/bash -c eval 'x'\n701 700 ${time} ${program}\n`
 const restartFor = (stopped: string[]) =>
   `${SAME_ACCOUNT}${followUpText({ from: '1', to: '1', stop: undefined, interrupted: false, stopped, restart: true })}\n`
 
@@ -107,7 +109,7 @@ describe('a session restarts after its compaction', () => {
     expect(w.files.get(SWITCH)).toBe(restartFor(['monitor "until the build log says done"']))
   })
 
-  test('a shell quiet for ten minutes and using no CPU is stopped before the exit and named to start again', async ($, on) => {
+  test('a shell quiet for ten minutes, using no CPU and running only a program that waits is stopped before the exit and named to start again', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)
     await startServer($, w)
@@ -122,6 +124,23 @@ describe('a session restarts after its compaction', () => {
     expect(w.files.get(SWITCH)).toBe(restartFor(['shell "dev server"']))
     expect(w.files.get(SWITCH)).toContain('This session restarted after its compaction, to free the memory it held.')
   })
+
+  for (const [what, program] of [['a dev server', 'node next dev'], ['a make', '/usr/bin/make ci'], ['work on another machine over ssh', 'ssh box pytest']]) {
+    test(`a quiet, idle shell running ${what}, a program that is not one that only waits, holds it`, async ($, on) => {
+      const w = world(on, TERMINAL)
+      await $.session.start(START)
+      await startServer($, w)
+      w.mtimes.set(SERVER_OUT, w.clock.now())
+      await w.clock.advance(QUIET_MS)
+      w.cpu.tables.push(table('0:01.00', program))
+      await $.session.compact({ trigger: 'manual', messages })
+      await w.clock.advance(0)
+      await w.clock.advance(IDLE_SAMPLE_MS)
+      await w.clock.advance(0)
+      expect(w.ran).toEqual([])
+      expect(w.debug).toContain('restart after compaction waits: a background shell is working.')
+    })
+  }
 
   test('a shell that wrote within ten minutes holds it', async ($, on) => {
     const w = world(on, TERMINAL)
@@ -254,6 +273,12 @@ describe('the reopened session', () => {
     expect(w.store.has(NOTE)).toBe(false)
     expect(w.logs.some(line => line.startsWith('restarted'))).toBe(false)
   })
+})
+
+test('only shells, sleep, tail, grep, cat, caffeinate and ps count as waiting, by the first word of the command line', () => {
+  const procs = (program: string) => tree(`${SELF} 1 0:50.00 claude\n7 ${SELF} 0:00.10 /bin/zsh -c x\n8 7 0:00.10 ${program}\n`, SELF)
+  expect(['/bin/sleep 15', 'tail -f x', 'grep -q done f', '/usr/bin/caffeinate -i'].map(p => onlyWaiting(procs(p)))).toEqual([true, true, true, true])
+  expect(['/usr/bin/ssh box', 'make ci', 'node server.js', 'python3 run.py', ''].map(p => onlyWaiting(procs(p)))).toEqual([false, false, false, false, false])
 })
 
 test("ps's CPU times read in seconds, and a tree's use between two samples", () => {
