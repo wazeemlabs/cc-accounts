@@ -7,6 +7,7 @@ import { elsewhere, isLostWatch, readNotes } from './artifacts'
 import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
 import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
 import { takeUnread } from './inbox'
+import { restoreAndTell, saveCrons } from './crons'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
 import { context, describeError, record, run, type Context } from './context'
 import { keptFile, writeKept } from './keep'
@@ -251,7 +252,7 @@ async function withdraw($: EngineInterface, exit: Exit): Promise<void> {
 // panel queued as the last turn ended) is cut short by the first SIGINT, so
 // before the next signal the request is rewritten to tell the conversation
 // to carry on, unless the person forced the switch to stop the work.
-async function runExit($: EngineInterface, state: SwitchState, pending: Pending, move: Move): Promise<void> {
+async function runExit($: EngineInterface, state: SwitchState, pending: Pending, move: Move): Promise<boolean> {
   const { exit, target } = pending
   const ask = async (followUp: string | undefined) => {
     if (exit.switchFile === undefined) return
@@ -263,10 +264,11 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
   if (exit.kind === 'terminal') {
     try {
       await $.command.run({ command: 'exit', args: '' })
+      return true
     } catch (error) {
       $.ui.log(`/exit failed (${describeError(error)}); exit and cca will switch.`)
+      return false
     }
-    return
   }
   let toldCut = false
   const failure = await endProcess($, exit.pid, async () => {
@@ -274,12 +276,13 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
     toldCut = true
     await ask(followUpText({ ...move, interrupted: true }))
   })
-  if (failure === undefined) return
+  if (failure === undefined) return true
   $.ui.log(
     `could not end this session (${failure}), so it runs on as it is; ` +
       `close this tab and reopen the conversation to move it to ${target}.`,
   )
   await withdraw($, exit)
+  return false
 }
 
 // Ends this process for the pending switch once nothing it would stop is
@@ -313,6 +316,9 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
   const { exit, target, from, stop, restart } = pending
   // The cca jobs whose followers this switch ends: their work runs on.
   let kept: Job[] = []
+  // The accounts folder this switch wrote the session's scheduled prompts
+  // under, once it has.
+  let savedUnder: string | undefined
   try {
     await save($, state)
     // What the reopened conversation is told, as things stand now: the work a
@@ -357,11 +363,25 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     // process that holds them in memory is about to end.
     const ctx = state.root === undefined ? undefined : await context($)
     const unread = ctx === undefined ? [] : await takeUnread($, ctx.root, ctx.shared, exit.sessionId)
-    await runExit($, state, pending, {
+    // Scheduled prompts are taken off last, so a switch that fails before
+    // here leaves them set; the reopened process sets them again (crons.ts).
+    // One that cannot be listed stays set: the move goes on, and the exit may
+    // ask about it.
+    if (ctx !== undefined) {
+      const count = await saveCrons($, ctx.root, exit.sessionId).catch((error: unknown) => {
+        $.ui.log(`could not take this session's scheduled prompts off for the move (${describeError(error)}); the exit may ask about them.`)
+        return 0
+      })
+      if (count > 0) savedUnder = ctx.root
+    }
+    const exited = await runExit($, state, pending, {
       from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, unread, ...(restart && { restart: true }),
     })
+    // A process that could not end runs on: its scheduled prompts go back now.
+    if (!exited && savedUnder !== undefined) await restoreAndTell($, savedUnder, exit.sessionId)
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
+    if (savedUnder !== undefined) await restoreAndTell($, savedUnder, exit.sessionId)
     // The session runs on: a TaskStop of a job's follower stops its work again.
     for (const job of kept) {
       const removed = await run($, ['rm', '-f', `${job.dir}/keep`])

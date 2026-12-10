@@ -19,7 +19,8 @@
 // message text, <session>.book.json addresses and conversation ids. Message
 // text is never logged. An inbox untouched for INBOX_DAYS is removed.
 import type { EngineInterface, On } from 'claude-code'
-import { context, describeError, run, runOnTranscript, writeAtomic } from './context'
+import { context, describeError, run, runOnTranscript } from './context'
+import { ensurePrivateDir, readJson, writePrivate } from './private'
 
 export const INBOX_DAYS = 2
 const READ_DOORS = new Set(['delivery', 'attachment', 'prompt', 'command'])
@@ -54,18 +55,7 @@ export function route(path: string, meant: string | undefined, live: Live): { ne
 const dirOf = (root: string) => `${root}/messages`
 
 async function ensureDir($: EngineInterface, root: string): Promise<void> {
-  const made = await run($, ['mkdir', '-p', '-m', '700', dirOf(root)])
-  if (made.exitCode !== 0) throw new Error(`could not make ${dirOf(root)}: ${made.stderr.trim()}`)
-}
-
-async function readJson<T>($: EngineInterface, path: string, empty: T): Promise<T> {
-  if (!(await $.fs.exists(path))) return empty
-  try {
-    return JSON.parse(await $.fs.read(path)) as T
-  } catch (error) {
-    $.ui.log(`could not read ${path} (${describeError(error)}); starting it afresh.`, { to: 'debug' })
-    return empty
-  }
+  await ensurePrivateDir($, dirOf(root))
 }
 
 // Who runs where now, from the session files Claude Code keeps for every
@@ -95,13 +85,6 @@ async function dropKept($: EngineInterface, root: string, sessionId: string, id:
   const file = inboxFile(root, sessionId)
   const inbox = await readJson<Unread[]>($, file, [])
   await writePrivate($, file, inbox.filter(message => message.id !== id))
-}
-
-// Writes a file only the user can read: the folder is 700 and the file 600.
-async function writePrivate($: EngineInterface, path: string, value: unknown): Promise<void> {
-  await writeAtomic($, path, `${JSON.stringify(value)}\n`)
-  const made = await run($, ['chmod', '600', path])
-  if (made.exitCode !== 0) throw new Error(`could not make ${path} private: ${made.stderr.trim()}`)
 }
 
 const inboxFile = (root: string, sessionId: string) => `${dirOf(root)}/${sessionId}.inbox.json`

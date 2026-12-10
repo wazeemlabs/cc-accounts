@@ -6,9 +6,10 @@
 // id: it writes a `continued-in` row naming that id, and the copy keeps
 // running. cca reopens the conversation itself after a move or a restart, so
 // two live copies then answered the same messages and did the same work
-// (2026-12-10). bin/cca turns the hand-off off for every session it starts
-// (CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF). This check says so loudly if one
-// happens anyway: it never ends the copy, which may hold work of its own.
+// (2026-12-10). The hand-off is a choice in the dialog the exit shows while
+// such prompts are set; since 0.45.0 a move takes them off first, so the
+// exit shows none (crons.ts). This check says so loudly if a copy appears
+// anyway: it never ends the copy, which may hold work of its own.
 import type { EngineInterface } from 'claude-code'
 import { context, runOnTranscript } from './context'
 import { liveSessions } from './inbox'

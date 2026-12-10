@@ -335,13 +335,6 @@ apply() {
   # the conversations (where memory lives) through a link to the shared
   # folder, so each write would ask. This names the folder by its real path.
   export CLAUDE_CODE_REMOTE_MEMORY_DIR="$SHARED"
-  # When a process ends while it holds session-only scheduled prompts, Claude
-  # Code hands the conversation to a background session under a new id, a copy
-  # that keeps running. cca resumes the conversation itself after a move or a
-  # restart, so each such exit left two live copies answering the same work
-  # (2026-12-10). With the hand-off off, the exit only records the prompts and
-  # the resume sets them again.
-  export CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1
 }
 
 claude_bin() {

@@ -268,7 +268,7 @@ describe('a move is carried out once, and the reopened conversation is told what
     expect(w.writes.filter(path => path === SWITCH)).toEqual([SWITCH])
   })
 
-  test('a turn the limit stopped reopens with no word on its wakeups, which Claude Code restores on resume', async ($, on) => {
+  test('a turn the limit stopped takes its scheduled prompt off for the move', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
     const turnId = await startTurn($)
@@ -277,6 +277,7 @@ describe('a move is carried out once, and the reopened conversation is told what
     await endTurn($, w, turnId)
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request({ stop: { window: 'five_hour' } }))
+    expect(w.crons.jobs).toEqual([])
   })
 
   test('a turn a queued message starts as the move ends the process is cut, and the conversation is told to carry on', async ($, on) => {
@@ -316,7 +317,7 @@ describe('a move is carried out once, and the reopened conversation is told what
     expect(w.files.get(SWITCH)).toBe(request())
   })
 
-  test('a move never reads the wakeups, so a CronList that refuses changes nothing', async ($, on) => {
+  test('a CronList that refuses does not hold the move, and says so', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
     w.denied.set('CronList', 'not allowed here')
@@ -324,7 +325,7 @@ describe('a move is carried out once, and the reopened conversation is told what
     await turn($, w, [])
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request())
-    expect(w.logs.filter(line => line.includes('wakeups'))).toEqual([])
+    expect(w.logs).toContain("could not take this session's scheduled prompts off for the move (CronList was refused: not allowed here); the exit may ask about them.")
   })
 })
 
@@ -479,16 +480,18 @@ describe('how the move reopens the conversation', () => {
     expect(w.files.get(SWITCH)).toBe(`2 ${SESSION}\n${followUpText({ from: '1', to: '2', interrupted: false, stop: { window: 'seven_day' }, stopped: [] })}\n`)
   })
 
-  // Claude Code restores the session's own wakeups when the conversation is
-  // resumed (since 2.1.310 at the latest), so a move must not ask for them
-  // again: that doubled every wakeup.
-  test('a planned move reopens with no message, whatever wakeups the session holds', async ($, on) => {
+  // Claude Code 2.1.341 does not set them again on resume: the exit asks
+  // about them, and stopping them loses them. The move takes them off, and
+  // the reopened process sets them again and tells the conversation itself
+  // (crons.ts), so the follow-up says nothing of them.
+  test('a planned move reopens with no message, whatever scheduled prompts the session holds', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
     limits(w, 91)
     await turn($, w, [], [LOOP])
     await w.clock.advance(0)
     expect(w.files.get(SWITCH)).toBe(request())
+    expect(w.crons.jobs).toEqual([])
   })
 
   test('a VS Code session started before cca-stream moves at the leave line whatever wakeups it holds', async ($, on) => {
@@ -519,7 +522,7 @@ describe('how the move reopens the conversation', () => {
     expect(text).toBe('Switched to 2: your next message continues this conversation on it.')
   })
 
-  test('/account reopens with no message, whatever wakeups the session holds', async ($, on) => {
+  test('/account reopens with no message, whatever scheduled prompts the session holds', async ($, on) => {
     const w = world(on, SUPERVISED)
     await $.session.start(START)
     await turn($, w, [], [LOOP])

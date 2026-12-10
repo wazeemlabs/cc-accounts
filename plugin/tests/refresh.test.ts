@@ -5,7 +5,7 @@ import { followUpText } from '../hooks/usage'
 import { IDLE_SAMPLE_MS, QUIET_MS, cpuSeconds, cpuUsed, onlyWaiting, tree, treeCpu } from '../hooks/passive'
 import { SETTLE_MS, megabytes } from '../hooks/refresh'
 import { parseHeader } from '../hooks/jobs'
-import { SCOUT, SELF, SESSION, SHELL, START, SWITCH, TASKS, TERMINAL, endTurn, startTurn, turn, world } from './world'
+import { SCOUT, SELF, SESSION, SHELL, START, SWITCH, TASKS, TERMINAL, endTurn, startTurn, schedule, turn, world } from './world'
 
 const SAME_ACCOUNT = `1 ${SESSION}\n`
 // What a compaction runs over: one message is enough here.
@@ -83,13 +83,13 @@ describe('a session restarts after its compaction', () => {
     expect(w.ran).toEqual(['exit'])
   })
 
-  test('a scheduled prompt does not hold it: Claude Code sets it again when the conversation is resumed', async ($, on) => {
+  test('a scheduled prompt does not hold it: it is taken off before the exit, which then asks nothing', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)
-    w.results.set('CronList', { jobs: [{ id: 'c0', cron: '*/5 * * * *', humanSchedule: 'every 5 minutes', prompt: '/loop check', recurring: true }] })
+    schedule(w, [{ schedule: '*/5 * * * *', recurring: true, prompt: '/loop check' }])
     await $.session.compact({ trigger: 'manual', messages })
     await w.clock.advance(0)
-    expect(w.ran).toEqual(['exit'])
+    expect(w.ran).toEqual(['CronDelete c0', 'exit'])
   })
 
   test('a subagent holds it', async ($, on) => {

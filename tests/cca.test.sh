@@ -445,8 +445,6 @@ setup
 "$CCA" "$CCA_CLAUDE" --resume "$ID"
 check "every session, terminal or VS Code, keeps its memory at the shared conversations' real path" \
   "$HOME/.claude-shared|$HOME/.claude-shared" "$(paste -sd'|' "$LOG.memory")"
-check "every session, terminal or VS Code, ends without handing itself to a background copy" \
-  "1|1" "$(paste -sd'|' "$LOG.handoff")"
 
 setup
 : > "$CCA_ROOT/accounts.tsv"

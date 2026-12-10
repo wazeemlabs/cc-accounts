@@ -1,7 +1,7 @@
 // The world beneath the plugin in its tests: an in-memory disk, the session's
 // id, the processes it signals, its agents, the tools the engine answers
-// (CronList, so a test can give a session wakeups the plugin must leave
-// alone), and the turns of the main loop with what their Stop hook
+// (CronList, CronCreate and CronDelete keep the session's scheduled
+// prompts, which a move carries over), and the turns of the main loop with what their Stop hook
 // (record-tasks.py) leaves.
 import { mock, type Engine } from 'claude-code/testing'
 import type { AgentInfo, On, TurnUsage } from 'claude-code'
@@ -9,7 +9,7 @@ import type { Task } from '../hooks/background'
 import { followUpText, formatReading, readingOf, type Move } from '../hooks/usage'
 
 // A scheduled wakeup as CronList lists it.
-export type Cron = { schedule: string; recurring: boolean; prompt: string }
+export type Cron = { schedule: string; recurring: boolean; prompt: string; nextFireAt?: number }
 
 export const HOME = '/Users/me'
 export const ROOT = `${HOME}/.claude-shared/accounts`
@@ -57,7 +57,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   const killed: string[][] = []
   const agents: AgentInfo[] = []
   // What each tool answers, by tool name, and the tools that refuse.
-  const results = new Map<string, unknown>([['CronList', { jobs: [] }]])
+  const results = new Map<string, unknown>()
+  // The session's scheduled prompts as the cron tools keep them; `made`
+  // numbers the ids CronCreate gives.
+  const crons = { jobs: [] as { id: string; cron: string; humanSchedule: string; prompt: string; recurring?: boolean; nextFireAt?: number }[], made: 0 }
   const denied = new Map<string, string>()
   // The tools that answer with an error and no text.
   const errors = new Set<string>()
@@ -195,8 +198,11 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     sent.push({ to: e.to, text: e.text })
     return { isDelivered: true }
   })
+  // `fails`: /exit throws, and the process runs on.
+  const exit = { fails: false }
   on('command.run', { command: 'exit' }, async (_$, e) => {
     ran.push(e.command)
+    if (exit.fails) throw new Error('the exit was cancelled')
     return {}
   })
   // The conversation's transcript, which the plugin reads the end of; null: unreadable.
@@ -242,7 +248,23 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     if (e.tool === 'TaskStop') ran.push(`TaskStop ${(e as { task_id?: string }).task_id}`)
     const deny = denied.get(e.tool)
     if (deny !== undefined) return { deny }
-    return errors.has(e.tool) ? { result: undefined as never, text: '', isError: true } : { result: results.get(e.tool) as never, text: '' }
+    if (errors.has(e.tool)) return { result: undefined as never, text: '', isError: true }
+    const call = e as unknown as { id?: string; cron?: string; prompt?: string; recurring?: boolean }
+    if (e.tool === 'CronList' && !results.has('CronList')) return { result: { jobs: crons.jobs.map(job => ({ ...job })) } as never, text: '' }
+    if (e.tool === 'CronDelete') {
+      ran.push(`CronDelete ${call.id}`)
+      crons.jobs = crons.jobs.filter(job => job.id !== call.id)
+      return { result: { id: call.id } as never, text: '' }
+    }
+    if (e.tool === 'CronCreate') {
+      crons.made += 1
+      // As CronList lists it: the flag for a recurring job alone.
+      const job = { id: `n${crons.made}`, cron: call.cron ?? '', humanSchedule: call.cron ?? '', prompt: call.prompt ?? '', ...(call.recurring !== false && { recurring: true }) }
+      ran.push(`CronCreate ${job.cron}`)
+      crons.jobs.push(job)
+      return { result: { id: job.id, humanSchedule: job.humanSchedule, recurring: job.recurring } as never, text: '' }
+    }
+    return { result: results.get(e.tool) as never, text: '' }
   })
   let signals = 0
   // The Claude Code process's physical footprint in bytes (refresh.ts), and
@@ -389,7 +411,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   })
   return {
     modes,
-    files, ran, statuses, logs, clock, killed, agents, state, results, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
+    files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
     store, draft, mtimes, cpu,
   }
@@ -402,16 +424,14 @@ export function apiError(error: string): string {
 
 // The session holds these wakeups, as CronList lists them.
 export function schedule(w: ReturnType<typeof world>, crons: readonly Cron[]): void {
-  w.results.set('CronList', {
-    jobs: crons.map((cron, index) => ({
-      id: `c${index}`,
-      cron: cron.schedule,
-      humanSchedule: cron.schedule,
-      prompt: cron.prompt,
-      ...(cron.recurring && { recurring: true }),
-      durable: false,
-    })),
-  })
+  w.crons.jobs = crons.map((cron, index) => ({
+    id: `c${index}`,
+    cron: cron.schedule,
+    humanSchedule: cron.schedule,
+    prompt: cron.prompt,
+    ...(cron.recurring && { recurring: true }),
+    ...(cron.nextFireAt !== undefined && { nextFireAt: cron.nextFireAt }),
+  }))
 }
 
 let turns = 0

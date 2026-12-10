@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.45.0 (2026-12-10)
+
+- A move or a restart of a session with scheduled prompts (CronCreate, ScheduleWakeup, /loop) no longer stops at Claude Code's "Background work is running" dialog, forks the conversation or loses the prompts. Before the exit the plugin writes them to a private file and deletes them, so the exit asks nothing. Claude Code's resume sets them again under their old ids; the reopened process checks, sets any it missed itself, each once, and then tells the conversation their new ids. A one-shot that came due meanwhile fires once. A crash between the two is recovered from the file at the next start, and a move whose exit fails sets them again at once.
+- `CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF` is no longer set: a live check showed the dialog, the fork and the loss with it set.
+
 ## 0.44.2 (2026-12-10)
 
 - Two identical messages from one peer, both unread, both reach the follow-up of a move or a restart. 0.44.1 dropped every unread message whose text appeared anywhere in the transcript's end, so an earlier "Approved: push" read the later ones too, and a stored row marked every identical copy read. A session gets no delivery id, so each text's deliveries are now counted from the rows written after its first copy arrived, and those read its earliest copies.

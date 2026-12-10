@@ -15,6 +15,7 @@ import { checkFork } from './forks'
 import { registerPane } from './pane'
 import { prune } from './prune'
 import { afterRefresh, newRefresh, refreshIfDue, registerRefresh } from './refresh'
+import { restoreAndTell } from './crons'
 import { restore, save } from './saved'
 import { carryOut, newState, readRecord, recordFile } from './switching'
 import { parkedText, type ProjectBudget } from './budgets'
@@ -134,6 +135,9 @@ export const register: Register = on => {
       }
       // A process that reopened the conversation after a compaction's restart.
       if (!reloaded) await afterRefresh($)
+      // Scheduled prompts a move took off, set again (crons.ts); it never
+      // rejects, and the start does not wait for it.
+      void restoreAndTell($, ctx.root, await $.session.id())
       // Inboxes of conversations that ended for good (inbox.ts).
       await pruneInboxes($, ctx.root).catch((error: unknown) => {
         $.ui.log(`could not remove old message inboxes (${describeError(error)}).`, { to: 'debug' })
