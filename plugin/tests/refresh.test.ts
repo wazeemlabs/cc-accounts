@@ -154,7 +154,7 @@ describe('a session restarts after its compaction', () => {
     const dir = '/Users/me/.claude-shared/accounts/jobs/20261210-1-ab12'
     w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\nmake ci output\n`)
     w.mtimes.set(SERVER_OUT, w.clock.now())
-    w.cpu.tables.push(table('0:00.10', 'cca-job-wait 20261210-1-ab12'))
+    w.cpu.tables.push(table('0:00.10', '/usr/bin/perl /Users/me/.local/share/cc-accounts/libexec/cca-job run make ci'))
     await $.session.compact({ trigger: 'manual', messages })
     await w.clock.advance(0)
     await w.clock.advance(IDLE_SAMPLE_MS)
@@ -172,7 +172,7 @@ describe('a session restarts after its compaction', () => {
     w.failWrites.add('/locked/')
     w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\n`)
     w.mtimes.set(SERVER_OUT, w.clock.now())
-    w.cpu.tables.push(table('0:00.10', 'cca-job-wait 20261210-1-ab12'))
+    w.cpu.tables.push(table('0:00.10', '/usr/bin/perl /Users/me/.local/share/cc-accounts/libexec/cca-job run make ci'))
     await $.session.compact({ trigger: 'manual', messages })
     await w.clock.advance(0)
     await w.clock.advance(IDLE_SAMPLE_MS)
@@ -316,8 +316,8 @@ describe('the reopened session', () => {
 
 test('only shells, sleep, tail, grep, cat and a job follower count as waiting, by the first word of the command line', () => {
   const procs = (program: string) => tree(`${SELF} 1 0:50.00 claude\n7 ${SELF} 0:00.10 ${TOOL_BASH}\n8 7 0:00.10 ${program}\n`, SELF)
-  expect(['/bin/sleep 15', 'tail -f x', 'grep -q done f', 'cca-job-wait 1-a'].map(p => onlyWaiting(procs(p)))).toEqual([true, true, true, true])
-  expect(['/usr/bin/ssh box', 'make ci', 'node server.js', 'python3 run.py', ''].map(p => onlyWaiting(procs(p)))).toEqual([false, false, false, false, false])
+  expect(['/bin/sleep 15', 'tail -f x', 'grep -q done f', '/usr/bin/perl /Users/me/.local/share/cc-accounts/libexec/cca-job attach 1-a'].map(p => onlyWaiting(procs(p)))).toEqual([true, true, true, true])
+  expect(['/usr/bin/perl /tmp/build.pl', 'python3 -m http.server', '/usr/bin/ssh box', 'make ci', 'node server.js', 'python3 run.py', ''].map(p => onlyWaiting(procs(p)))).toEqual([false, false, false, false, false, false, false])
 })
 
 test("only the Bash tool's shells are judged: Claude Code's own processes are left out, and finding no shell is not waiting", () => {

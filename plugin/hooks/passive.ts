@@ -32,9 +32,9 @@ export const IDLE_SAMPLE_MS = 10_000
 export const IDLE_CPU_S = 0.2
 // Programs that only wait, by the last path part of the first word of their
 // command line.
-// cca-job-wait follows a cca job (jobs.ts), whose work runs outside this
-// process and goes on when the follower ends.
-export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'cca-job-wait'])
+// cca-job follows a cca job (jobs.ts) under the session: its work runs
+// outside this process and goes on when the follower ends.
+export const WAITING = new Set(['bash', 'zsh', 'sh', 'dash', 'sleep', 'tail', 'grep', 'cat', 'cca-job'])
 // What the Bash tool's shell runs first: Claude Code starts every command as
 // `<shell> -c source <config>/shell-snapshots/snapshot-<shell>-….sh … &&
 // eval '<command>'`. Its own processes carry no such line.
@@ -50,6 +50,16 @@ export function cpuSeconds(time: string): number {
 }
 
 type Proc = { cpu: number; program: string }
+
+// A program's name: the last path part of its command line's first word, or
+// of its second where the first is an interpreter running a script, as
+// `/usr/bin/perl …/libexec/cca-job run …` runs cca job.
+const INTERPRETERS = new Set(['perl', 'python3', 'node'])
+export function programOf(args: readonly string[]): string {
+  const first = args[0]?.split('/').pop() ?? ''
+  const script = args[1]
+  return INTERPRETERS.has(first) && script !== undefined && script.startsWith('/') ? script.split('/').pop() ?? '' : first
+}
 
 // Each process a Bash tool shell under `root` runs, the shell included, from
 // `ps -axww -o pid=,ppid=,time=,args=`: the CPU seconds it has used and its
@@ -71,7 +81,7 @@ export function tree(table: string, root: string): Map<string, Proc> {
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const proc = procs.get(next.pid)
     const tool = next.tool || (proc?.args.some(arg => arg.includes(TOOL_SHELL)) ?? false)
-    if (tool) found.set(next.pid, { cpu: proc?.cpu ?? Number.NaN, program: proc?.args[0]?.split('/').pop() ?? '' })
+    if (tool) found.set(next.pid, { cpu: proc?.cpu ?? Number.NaN, program: programOf(proc?.args ?? []) })
     queue.push(...(children.get(next.pid) ?? []).map(pid => ({ pid, tool })))
   }
   return found

@@ -60,7 +60,6 @@ sub stop_group {
 # for it, stopping it if the follower goes away with no `keep` left.
 sub supervise {
   my ($dir) = @_;
-  $0 = 'cca-job-supervise ' . (split m{/}, $dir)[-1];
   my $cmd = slurp("$dir/cmd");
   my $work = fork() // die "cca job: fork failed: $!\n";
   if ($work == 0) {
@@ -95,7 +94,6 @@ sub supervise {
 # Follows a job: prints its log from `from` on and exits with its status.
 sub follow {
   my ($dir, $from) = @_;
-  $0 = 'cca-job-wait ' . (split m{/}, $dir)[-1];
   spew("$dir/follower", "$$\n");
   unlink("$dir/keep");
   $| = 1;

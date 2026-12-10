@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.41.4 (2026-12-10)
+
+- A cca job's follower and supervisor no longer rename themselves. On macOS a renamed process showed its environment, a session token among it, in its command line, which every user of the machine can read. The restart now knows a follower by its script, `libexec/cca-job`, as the program an interpreter runs.
+
 ## 0.41.3 (2026-12-10)
 
 - The restart's program check (0.40.3) judges only the processes of the Bash tool's shells. It judged everything under Claude Code, which keeps git helpers running for the whole session, so any session with a background shell would never have restarted after compaction. Finding no tool shell at all is taken as working.
