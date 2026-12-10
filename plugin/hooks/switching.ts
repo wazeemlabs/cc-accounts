@@ -6,6 +6,7 @@ import type { EngineInterface } from 'claude-code'
 import { elsewhere, isLostWatch, readNotes } from './artifacts'
 import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
 import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
+import { takeUnread } from './inbox'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
 import { describeError, record, run, type Context } from './context'
 import { keptFile, writeKept } from './keep'
@@ -352,8 +353,11 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     // session do not, and a stream switch that cannot end the process runs on
     // with its work.
     if (exit.kind === 'terminal') await stopTasks($, state, all)
+    // Messages from other sessions still unread go with the follow-up: the
+    // process that holds them in memory is about to end.
+    const unread = state.root === undefined ? [] : await takeUnread($, state.root, exit.sessionId)
     await runExit($, state, pending, {
-      from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, ...(restart && { restart: true }),
+      from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, unread, ...(restart && { restart: true }),
     })
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)

@@ -10,6 +10,7 @@ import { projectName } from './priorities'
 import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked } from './parking'
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
+import { pruneInboxes, registerInbox } from './inbox'
 import { registerPane } from './pane'
 import { prune } from './prune'
 import { afterRefresh, newRefresh, refreshIfDue, registerRefresh } from './refresh'
@@ -92,6 +93,7 @@ export const register: Register = on => {
   registerPane(on, state)
   registerImages(on)
   registerWrap(on)
+  registerInbox(on)
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
   // still runs: it can wait on the machine's lock, and turns ending meanwhile
@@ -131,6 +133,10 @@ export const register: Register = on => {
       }
       // A process that reopened the conversation after a compaction's restart.
       if (!reloaded) await afterRefresh($)
+      // Inboxes of conversations that ended for good (inbox.ts).
+      await pruneInboxes($, ctx.root).catch((error: unknown) => {
+        $.ui.log(`could not remove old message inboxes (${describeError(error)}).`, { to: 'debug' })
+      })
     }
     // A session that waited for room when the plugin reloaded waits again.
     watchForRoom($, state, waiting)

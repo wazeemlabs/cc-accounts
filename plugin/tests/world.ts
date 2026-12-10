@@ -187,6 +187,9 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     submitted.push(e.text)
     return { text: e.text }
   })
+  // The engine's side of a delivery and of the end. A stored row needs none.
+  on('session.receive', async (_$, e) => ({ text: e.text }))
+  on('session.end', async () => ({ sessionId: SESSION }))
   on('session.send', async (_$, e) => {
     if (delivery.undeliverable) return { isDelivered: false, reason: 'no session by that id is running' }
     sent.push({ to: e.to, text: e.text })
@@ -246,6 +249,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   // the CPU its children used as `ps -axo pid=,ppid=,time=` lists them.
   const memory = { bytes: 0 }
   const cpu = { tables: [] as string[] }
+  // Folders made and modes set, as their commands ran (inbox.ts).
+  const modes: string[] = []
   const done = (exitCode: number, stderr = '') =>
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async (_$, e) => {
@@ -286,7 +291,14 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       return done(0)
     }
     // mkdir -p <folder>: the files map has no folders to make.
-    if (e.argv[0] === 'mkdir') return done(0)
+    if (e.argv[0] === 'mkdir') {
+      modes.push(e.argv.join(' '))
+      return done(0)
+    }
+    if (e.argv[0] === 'chmod') {
+      modes.push(e.argv.join(' '))
+      return done(0)
+    }
     if (e.argv[0] === 'rm') {
       // rm -f <path> always succeeds; rm <path> fails when it is gone, as for a second remover.
       if (e.argv[1] === '-f') {
@@ -376,6 +388,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     return { value: undefined }
   })
   return {
+    modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
     store, draft, mtimes, cpu,

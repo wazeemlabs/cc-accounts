@@ -1,0 +1,156 @@
+// Messages from other sessions survive a move or a restart (inbox.ts).
+import { describe, expect, test } from 'claude-code/testing'
+import { followUpText } from '../hooks/usage'
+import { fromAddress, route, rowText } from '../hooks/inbox'
+import { HOME, ROOT, SESSION, START, SWITCH, TERMINAL, world } from './world'
+
+const SHARED = `${HOME}/.claude-shared`
+const INBOX = `${ROOT}/messages/${SESSION}.inbox.json`
+const BOOK = `${ROOT}/messages/${SESSION}.book.json`
+const PEER_SOCKET = '/tmp/cc-socks/700.sock'
+const PEER = 'aaaaaaaa-1111-4222-8333-944455556666'
+const OTHER = 'bbbbbbbb-1111-4222-8333-944455556666'
+const envelope = (from: string, text: string) =>
+  `<cross-session-message from="uds:${from}" from-name="Planner" from-mode="prompting">\n${text}\n</cross-session-message>`
+// A running session as Claude Code lists it, and its socket.
+function running(w: ReturnType<typeof world>, pid: string, sessionId: string): void {
+  w.files.set(`${SHARED}/sessions/${pid}.json`, JSON.stringify({ pid: Number(pid), sessionId, messagingSocketPath: `/tmp/cc-socks/${pid}.sock` }))
+  w.files.set(`/tmp/cc-socks/${pid}.sock`, '')
+}
+function ended(w: ReturnType<typeof world>, pid: string): void {
+  w.files.delete(`${SHARED}/sessions/${pid}.json`)
+  w.files.delete(`/tmp/cc-socks/${pid}.sock`)
+}
+const MODEL = { kind: 'model' as const }
+const peerOrigin = { kind: 'peer' as const }
+const unreadIn = (w: ReturnType<typeof world>) => (JSON.parse(w.files.get(INBOX) ?? '[]') as { text: string }[]).map(m => m.text)
+
+describe('a message delivered and not yet read', () => {
+  test('is kept as it arrives, and taken off once the row carrying it is stored', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    running(w, '700', PEER)
+    const text = envelope(PEER_SOCKET, 'please review')
+    await $.session.receive({ origin: peerOrigin, text })
+    expect(unreadIn(w)).toEqual([text])
+    expect(w.modes).toContain(`mkdir -p -m 700 ${ROOT}/messages`)
+    expect(w.modes).toContain(`chmod 600 ${INBOX}`)
+    expect(w.logs.join('\n')).not.toContain('please review')
+    await $.session.append({ message: { role: 'user', content: [{ type: 'text', text }] } as never, door: 'delivery', origin: { kind: 'engine' } as never, uuid: 'u1' } as never)
+    expect(w.files.has(INBOX)).toBe(false)
+  })
+
+  test("reaches the reopened conversation in a restart's follow-up, once, in order, and leaves the inbox empty", async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    const first = envelope(PEER_SOCKET, 'first')
+    const second = envelope(PEER_SOCKET, 'second')
+    await $.session.receive({ origin: peerOrigin, text: first })
+    await $.session.receive({ origin: peerOrigin, text: second })
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] })
+    await w.clock.advance(0)
+    const request = w.files.get(SWITCH) ?? ''
+    expect(request).toContain('These messages from other sessions reached this session before it restarted and were not read yet:')
+    expect(request.indexOf('first')).toBeLessThan(request.indexOf('second'))
+    expect(request.split('first').length - 1).toBe(1)
+    expect(w.files.has(INBOX)).toBe(false)
+  })
+
+  test('a message a hook consumed, or one from a subagent, is not kept', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'x'), agentId: 'a1' })
+    await $.session.receive({ origin: { kind: 'task-notification' }, text: 'done' })
+    expect(unreadIn(w)).toEqual([])
+  })
+
+  test('goes with the conversation when it ends with no move', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'x') })
+    await $.session.end({ reason: 'prompt_input_exit' } as never)
+    expect(w.files.has(INBOX)).toBe(false)
+  })
+})
+
+describe('a message sent to the address a session had before it moved', () => {
+  test('goes to where that conversation runs now', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    running(w, '700', PEER)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'review please') })
+    expect(JSON.parse(w.files.get(BOOK) ?? '{}')).toEqual({ [PEER_SOCKET]: PEER })
+    ended(w, '700')
+    running(w, '701', PEER)
+    const sent = await $.session.send({ to: `uds:${PEER_SOCKET}`, text: 'done', origin: MODEL })
+    expect(sent.isDelivered).toBe(true)
+    expect(w.sent.at(-1)).toEqual({ to: 'uds:/tmp/cc-socks/701.sock', text: 'done' })
+  })
+
+  test('goes there after two moves in a row', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    running(w, '700', PEER)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'hi') })
+    ended(w, '700')
+    running(w, '701', PEER)
+    ended(w, '701')
+    running(w, '702', PEER)
+    await $.session.send({ to: `uds:${PEER_SOCKET}`, text: 'done', origin: MODEL })
+    expect(w.sent.at(-1)?.to).toBe('uds:/tmp/cc-socks/702.sock')
+  })
+
+  test('never reaches another session that took over the address, its pid reused: it goes to the one it was meant for', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    running(w, '700', PEER)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'hi') })
+    ended(w, '700')
+    running(w, '700', OTHER)
+    running(w, '705', PEER)
+    await $.session.send({ to: `uds:${PEER_SOCKET}`, text: 'done', origin: MODEL })
+    expect(w.sent.at(-1)?.to).toBe('uds:/tmp/cc-socks/705.sock')
+  })
+
+  test('is refused, and says to look the session up by name, when that conversation runs nowhere, even with the address taken over', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    running(w, '700', PEER)
+    await $.session.receive({ origin: peerOrigin, text: envelope(PEER_SOCKET, 'hi') })
+    ended(w, '700')
+    running(w, '700', OTHER)
+    const before = w.sent.length
+    const sent = await $.session.send({ to: `uds:${PEER_SOCKET}`, text: 'done', origin: MODEL })
+    expect(sent.isDelivered).toBe(false)
+    expect(sent.reason).toContain('ListAgents')
+    expect(w.sent.length).toBe(before)
+  })
+
+  test('an address the session never met, or a name, is sent as addressed', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.session.send({ to: 'uds:/tmp/cc-socks/999.sock', text: 'a', origin: MODEL })
+    await $.session.send({ to: 'Planner', text: 'b', origin: MODEL })
+    expect(w.sent.slice(-2).map(s => s.to)).toEqual(['uds:/tmp/cc-socks/999.sock', 'Planner'])
+  })
+})
+
+test('route: as addressed while the conversation met there still answers there', () => {
+  const live = { bySocket: new Map([['/s/1', 'A']]), bySession: new Map([['A', '/s/1']]) }
+  expect(route('/s/1', 'A', live)).toEqual({ next: true })
+  expect(route('/s/1', undefined, live)).toEqual({ next: true })
+  expect(route('/s/9', 'A', live)).toEqual({ to: '/s/1' })
+  expect('refuse' in route('/s/1', 'B', live)).toBe(true)
+})
+
+test("the envelope's from address, and a row's text", () => {
+  expect(fromAddress(envelope('/tmp/cc-socks/1.sock', 'x'))).toBe('/tmp/cc-socks/1.sock')
+  expect(fromAddress('no envelope')).toBeUndefined()
+  expect(rowText([{ type: 'text', text: 'a' }, { type: 'image' }, { type: 'text', text: 'b' }])).toBe('a\n\nb')
+  expect(rowText('plain')).toBe('plain')
+})
+
+test('a follow-up with unread messages alone still asks the reopened conversation to read them', () => {
+  const text = followUpText({ from: '1', to: '2', stop: undefined, interrupted: false, stopped: [], unread: ['m1'] })
+  expect(text).toBe('[cc-accounts] This message from other sessions reached this session before it moved to the 2 account and was not read yet:\n\nm1')
+})

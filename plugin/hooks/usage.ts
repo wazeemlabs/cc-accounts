@@ -430,6 +430,8 @@ export type Move = {
   browser?: boolean
   // A restart after compaction on the same account, not a move (refresh.ts).
   restart?: boolean
+  // Messages from other sessions that reached the old process unread (inbox.ts).
+  unread?: readonly string[]
 }
 
 // How the conversation is told what stopped its last turn.
@@ -468,6 +470,14 @@ export function followUpText(move: Move): string | undefined {
           `so start again whatever of it is still needed: ${move.stopped.join(', ')}.`,
       )
     }
+  }
+  // Unread messages start a turn of their own: the reopened conversation
+  // has to read them.
+  if (move.unread !== undefined && move.unread.length > 0) {
+    parts.push(
+      `${move.unread.length === 1 ? 'This message' : 'These messages'} from other sessions reached this session before it ` +
+        `${move.restart === true ? 'restarted' : `moved to the ${move.to} account`} and ${move.unread.length === 1 ? 'was' : 'were'} not read yet:\n\n${move.unread.join('\n\n')}`,
+    )
   }
   // Told only with a turn the move already starts: these alone start none,
   // and an Artifact call on one of them carries the same words.

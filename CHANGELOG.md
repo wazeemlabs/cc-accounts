@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.43.0 (2026-12-10)
+
+- A message from another session that reached this session but was not read yet survives a move or a restart: the plugin keeps each one in a file only the user can read, takes it off once the conversation has stored it, and puts what is unread in the reopened conversation's follow-up. Message text is never logged.
+- A message sent to the socket a session had before it moved goes to where that conversation runs now. When the conversation runs nowhere, the send is refused with a reason, even if another session now holds that socket through a reused pid, so a reply never reaches the wrong session. An address the session never received from is sent as given.
+- Limit: a message delivered during a move arrives with the follow-up, so it may come before or after messages sent later to the new socket.
+
 ## 0.42.0 (2026-12-10)
 
 - Every background Bash call runs as a cca job, so a restart after compaction or a move to another account no longer ends background work or waits for it. Once the permission check has allowed the model's command, the plugin runs the same call with the command passed byte for byte to `cca job run` in a quoted heredoc, and every other field as given, the sandbox setting included. The check judges the model's own text; the wrapped text carries it in plain sight. A call the wrap cannot serve runs as it was, and the session log says why. `CCA_JOB_WRAP=off` turns it off.
