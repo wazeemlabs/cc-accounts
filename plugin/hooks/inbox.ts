@@ -19,7 +19,7 @@
 // message text, <session>.book.json addresses and conversation ids. Message
 // text is never logged. An inbox untouched for INBOX_DAYS is removed.
 import type { EngineInterface, On } from 'claude-code'
-import { context, describeError, run, writeAtomic } from './context'
+import { context, describeError, run, runOnTranscript, writeAtomic } from './context'
 
 export const INBOX_DAYS = 2
 const READ_DOORS = new Set(['delivery', 'attachment', 'prompt', 'command'])
@@ -109,14 +109,45 @@ const bookFile = (root: string, sessionId: string) => `${dirOf(root)}/${sessionI
 
 // Takes every unread message off this conversation's inbox, for the follow-up
 // of a move or a restart.
-export async function takeUnread($: EngineInterface, root: string, sessionId: string): Promise<string[]> {
+// How much of the transcript's end is read for the rows that carried messages.
+export const READ_TAIL_BYTES = 8 * 1024 * 1024
+
+// The text of every row of the transcript's end that carried a delivery to the
+// conversation: a user row, an attachment (a message delivered mid-turn) and
+// the queue record of a message taken off the queue. A message waiting in the
+// queue is in an `enqueue` record only, so it does not count as read.
+export function deliveredText(tail: string): string {
+  const texts: string[] = []
+  for (const line of tail.split('\n')) {
+    if (line === '') continue
+    let row: { type?: unknown; operation?: unknown; content?: unknown; message?: { content?: unknown }; attachment?: { prompt?: unknown } }
+    try {
+      row = JSON.parse(line)
+    } catch {
+      // The first line of a tail cut mid-row.
+      continue
+    }
+    if (row.type === 'user') texts.push(rowText(row.message?.content))
+    else if (row.type === 'attachment' && typeof row.attachment?.prompt === 'string') texts.push(row.attachment.prompt)
+    else if (row.type === 'queue-operation' && row.operation !== 'enqueue' && typeof row.content === 'string') texts.push(row.content)
+  }
+  return texts.join('\n')
+}
+
+// Takes every unread message off this conversation's inbox, for the follow-up
+// of a move or a restart. A message whose row reached the transcript was read
+// even where the append hook never heard of it: a plugin that runs first may
+// answer session.append without passing it on.
+export async function takeUnread($: EngineInterface, root: string, shared: string, sessionId: string): Promise<string[]> {
   const file = inboxFile(root, sessionId)
   const unread = await readJson<Unread[]>($, file, [])
-  if (unread.length > 0) {
-    const removed = await run($, ['rm', '-f', file])
-    if (removed.exitCode !== 0) throw new Error(`could not empty ${file}: ${removed.stderr.trim()}`)
-  }
-  return unread.map(message => message.text)
+  if (unread.length === 0) return []
+  const removed = await run($, ['rm', '-f', file])
+  if (removed.exitCode !== 0) throw new Error(`could not empty ${file}: ${removed.stderr.trim()}`)
+  const tail = await runOnTranscript($, shared, sessionId, `tail -c ${READ_TAIL_BYTES} "$f"`)
+  // With no transcript to check, every message is passed on: a repeat is better than a loss.
+  const delivered = tail.exitCode === 0 ? deliveredText(tail.stdout) : ''
+  return unread.map(message => message.text).filter(text => !delivered.includes(text))
 }
 
 // Removes inboxes and address books untouched for INBOX_DAYS: their

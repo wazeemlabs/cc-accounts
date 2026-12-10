@@ -1,7 +1,7 @@
 // Messages from other sessions survive a move or a restart (inbox.ts).
 import { describe, expect, test } from 'claude-code/testing'
 import { followUpText } from '../hooks/usage'
-import { fromAddress, route, rowText } from '../hooks/inbox'
+import { deliveredText, fromAddress, route, rowText } from '../hooks/inbox'
 import { HOME, ROOT, SESSION, START, SWITCH, TERMINAL, world } from './world'
 
 const SHARED = `${HOME}/.claude-shared`
@@ -54,6 +54,24 @@ describe('a message delivered and not yet read', () => {
     expect(request.indexOf('first')).toBeLessThan(request.indexOf('second'))
     expect(request.split('first').length - 1).toBe(1)
     expect(w.files.has(INBOX)).toBe(false)
+  })
+
+  test('a message the transcript shows was delivered is not carried, though the append hook never heard of it', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    const read = envelope(PEER_SOCKET, 'already read')
+    const queued = envelope(PEER_SOCKET, 'still queued')
+    await $.session.receive({ origin: peerOrigin, text: read })
+    await $.session.receive({ origin: peerOrigin, text: queued })
+    w.transcript.tail = [
+      JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: queued }),
+      JSON.stringify({ type: 'attachment', attachment: { type: 'queued_command', prompt: read } }),
+    ].join('\n') + '\n'
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] })
+    await w.clock.advance(0)
+    const request = w.files.get(SWITCH) ?? ''
+    expect(request).toContain('still queued')
+    expect(request).not.toContain('already read')
   })
 
   test('a message a hook consumed, or one from a subagent, is not kept', async ($, on) => {
@@ -153,4 +171,17 @@ test("the envelope's from address, and a row's text", () => {
 test('a follow-up with unread messages alone still asks the reopened conversation to read them', () => {
   const text = followUpText({ from: '1', to: '2', stop: undefined, interrupted: false, stopped: [], unread: ['m1'] })
   expect(text).toBe('[cc-accounts] This message from other sessions reached this session before it moved to the 2 account and was not read yet:\n\nm1')
+})
+
+test("the transcript's delivered text: user rows, attachments and dequeued records, never a queued one", () => {
+  const tail = [
+    '{"type":"user","message":{"content":"typed"}}',
+    '{"type":"attachment","attachment":{"prompt":"mid-turn"}}',
+    '{"type":"queue-operation","operation":"remove","content":"taken"}',
+    '{"type":"queue-operation","operation":"enqueue","content":"waiting"}',
+    'half a row',
+  ].join('\n')
+  const text = deliveredText(tail)
+  for (const seen of ['typed', 'mid-turn', 'taken']) expect(text).toContain(seen)
+  expect(text).not.toContain('waiting')
 })

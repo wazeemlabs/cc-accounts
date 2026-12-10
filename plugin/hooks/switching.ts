@@ -8,7 +8,7 @@ import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRe
 import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
 import { takeUnread } from './inbox'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
-import { describeError, record, run, type Context } from './context'
+import { context, describeError, record, run, type Context } from './context'
 import { keptFile, writeKept } from './keep'
 import { save } from './saved'
 import { ownContext, ownReading } from './survey'
@@ -355,7 +355,8 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     if (exit.kind === 'terminal') await stopTasks($, state, all)
     // Messages from other sessions still unread go with the follow-up: the
     // process that holds them in memory is about to end.
-    const unread = state.root === undefined ? [] : await takeUnread($, state.root, exit.sessionId)
+    const ctx = state.root === undefined ? undefined : await context($)
+    const unread = ctx === undefined ? [] : await takeUnread($, ctx.root, ctx.shared, exit.sessionId)
     await runExit($, state, pending, {
       from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, unread, ...(restart && { restart: true }),
     })

@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.44.1 (2026-12-10)
+
+- A message from another session that the conversation already read is no longer carried into the follow-up of a move or a restart. Reading was judged only by the `session.append` hook, and a plugin that runs first (cc-plugin-sec-default) answers that event without passing it on, so every message would have come back after a restart. The exit now also reads the end of the transcript and drops each message a stored row or a dequeued record already carries. A message still waiting in the queue is carried.
+
 ## 0.44.0 (2026-12-10)
 
 - A move or a restart no longer leaves a second live copy of the conversation. Claude Code 2.1.341 ends a process that holds session-only scheduled prompts (CronCreate, /loop) by handing the conversation to a background session under a new id, which keeps running, and cca then reopened the conversation too. On 2026-12-10 two sessions ran twice this way and acted on the same messages. cca now starts every session with `CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1`, so the exit only records the scheduled prompts, and the resume sets them again.
