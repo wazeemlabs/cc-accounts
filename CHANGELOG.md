@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.45.1 (2026-12-11)
+
+- `cca job run` runs the command with the caller's umask. The job folder's private 077 leaked into the work, so `make ship` extracted its tree 600/700 and the deployed web image could not read its own public files.
+
 ## 0.45.0 (2026-12-10)
 
 - A move or a restart of a session with scheduled prompts (CronCreate, ScheduleWakeup, /loop) no longer stops at Claude Code's "Background work is running" dialog, forks the conversation or loses the prompts. Before the exit the plugin writes them to a private file and deletes them, so the exit asks nothing. Claude Code's resume sets them again under their old ids; the reopened process checks, sets any it missed itself, each once, and then tells the conversation their new ids. A one-shot that came due meanwhile fires once. A crash between the two is recovered from the file at the next start, and a move whose exit fails sets them again at once.

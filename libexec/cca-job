@@ -82,6 +82,8 @@ sub supervise {
     open(STDOUT, '>>', "$dir/log");
     open(STDERR, '>&', \*STDOUT);
     chdir(slurp("$dir/cwd") // '/');
+    my $mask = slurp("$dir/umask");
+    umask(oct($mask)) if defined $mask && $mask =~ /\A[0-7]{3,4}\n?\z/;
     exec('/bin/bash', '-c', $RUNNER, 'cca-job', slurp("$dir/snapshot") // '', "$dir/cmd")
       or die "cca job: cannot run bash: $!\n";
   }
@@ -170,12 +172,18 @@ if ($verb eq 'run') {
   die "cca job run: give the command as one string, or on stdin\n" unless defined $cmd && length $cmd;
   my $id = POSIX::strftime('%Y%m%d-%H%M%S', localtime) . sprintf('-%04x', int(rand(65536)));
   my $dir = "$ROOT/$id";
+  # The job's own files are private; the command runs with the caller's umask, as it would
+  # have run without cca. A 077 leak made `make ship` extract the tree 600/700 and the box's
+  # web image could not read its own public files (2026-12-11).
+  my $callers = umask;
   umask(077);
   unless (eval { File::Path::make_path($dir); spew("$dir/cmd", $cmd); 1 }) {
     # No folder, no job: the command still runs, here, as it would have.
     print STDERR "cca job: cannot make $dir; running the command directly\n";
+    umask($callers);
     exec('/bin/bash', '-c', $cmd) or die "cca job: cannot run bash: $!\n";
   }
+  spew("$dir/umask", sprintf("%04o\n", $callers));
   spew("$dir/cwd", getcwd());
   spew("$dir/snapshot", caller_snapshot());
   spew("$dir/log", '');

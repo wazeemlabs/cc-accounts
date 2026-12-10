@@ -60,6 +60,11 @@ printf 'greet() { printf "hello %%s" "$1"; }\nexport CCA_TEST_EXPORT=carried\n' 
 out="$(cd /tmp && bash -c "source $snap; \"$CCA\" job run 'greet there; echo; pwd; echo \$CCA_TEST_EXPORT'; true" 2>&1 | sed 1d | head -3 | paste -sd'|' -)"
 check "the work gets the calling shell's functions from its snapshot, its folder and its exports" "hello there|/tmp|carried" "$out"
 
+out="$( (umask 022; "$CCA" job run 'umask; f="$(mktemp -d)/f"; touch "$f"; stat -f %Lp "$f"') 2>&1 | sed 1d | head -2 | paste -sd'|' -)"
+check "the work runs with the caller's umask, not the job folder's private one" "0022|644" "$out"
+out="$( (umask 027; "$CCA" job run 'umask') 2>&1 | sed -n 2p)"
+check "and a stricter caller's umask is kept as it is" "0027" "$out"
+
 "$CCA" job run 'sleep 30 # secret-token-ab12' > "$LOG.ps" 2>&1 & follower=$!
 sleep 1.5; id="$(id_of "$LOG.ps")"
 # shellcheck disable=SC2009 # every process's whole command line, not names
