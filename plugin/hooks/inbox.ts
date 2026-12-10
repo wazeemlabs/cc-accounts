@@ -27,7 +27,7 @@ const READ_DOORS = new Set(['delivery', 'attachment', 'prompt', 'command'])
 export type Unread = { id: string; at: number; text: string }
 // Socket path -> the conversation that answered at it when it was written down.
 export type Book = Record<string, string>
-type Live = { bySocket: Map<string, string>; bySession: Map<string, string> }
+export type Live = { bySocket: Map<string, string>; bySession: Map<string, string> }
 
 // The `from` address of a cross-session delivery, from the engine's envelope.
 export function fromAddress(text: string): string | undefined {
@@ -70,7 +70,7 @@ async function readJson<T>($: EngineInterface, path: string, empty: T): Promise<
 
 // Who runs where now, from the session files Claude Code keeps for every
 // running session (<shared>/sessions/<pid>.json), each socket checked.
-async function liveSessions($: EngineInterface, shared: string): Promise<Live> {
+export async function liveSessions($: EngineInterface, shared: string): Promise<Live> {
   const live: Live = { bySocket: new Map(), bySession: new Map() }
   const dir = `${shared}/sessions`
   if (!(await $.fs.exists(dir))) return live

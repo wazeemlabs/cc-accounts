@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.44.0 (2026-12-10)
+
+- A move or a restart no longer leaves a second live copy of the conversation. Claude Code 2.1.341 ends a process that holds session-only scheduled prompts (CronCreate, /loop) by handing the conversation to a background session under a new id, which keeps running, and cca then reopened the conversation too. On 2026-12-10 two sessions ran twice this way and acted on the same messages. cca now starts every session with `CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF=1`, so the exit only records the scheduled prompts, and the resume sets them again.
+- A reopened conversation checks its transcript for such a hand-off by the exit that reopened it. If the copy is still running, it says so in the session log, naming the copy and its socket. It never ends the copy.
+
 ## 0.43.0 (2026-12-10)
 
 - A message from another session that reached this session but was not read yet survives a move or a restart: the plugin keeps each one in a file only the user can read, takes it off once the conversation has stored it, and puts what is unread in the reopened conversation's follow-up. Message text is never logged.

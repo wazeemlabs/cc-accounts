@@ -11,6 +11,7 @@ import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked 
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { pruneInboxes, registerInbox } from './inbox'
+import { checkFork } from './forks'
 import { registerPane } from './pane'
 import { prune } from './prune'
 import { afterRefresh, newRefresh, refreshIfDue, registerRefresh } from './refresh'
@@ -136,6 +137,10 @@ export const register: Register = on => {
       // Inboxes of conversations that ended for good (inbox.ts).
       await pruneInboxes($, ctx.root).catch((error: unknown) => {
         $.ui.log(`could not remove old message inboxes (${describeError(error)}).`, { to: 'debug' })
+      })
+      // A copy of this conversation Claude Code left running as the last process ended (forks.ts).
+      await checkFork($).catch((error: unknown) => {
+        $.ui.log(`could not check for a background copy of this conversation (${describeError(error)}).`, { to: 'debug' })
       })
     }
     // A session that waited for room when the plugin reloaded waits again.
