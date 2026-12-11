@@ -266,7 +266,8 @@ export function registerRoles(on: On): void {
     const ctx = await context($)
     if (ctx === undefined) return { deny: 'No accounts set up: run `cca init <name>` in a terminal.' }
     const text = await describeSelf($, ctx, await $.session.id(), e as unknown as { title?: unknown; line?: unknown })
-    return { result: { text } as never, text }
+    // A registered tool's result is its text (or content blocks), never an object.
+    return { result: text as never, text }
   }).catch(($, _e, next) => ({ deny: `cc-accounts: the session could not be described (${describeError(next.error)}).` }))
 
   on('tool.call', { tool: 'ListAgents' }, async ($, e, next) => {

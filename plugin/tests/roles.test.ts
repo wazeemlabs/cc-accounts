@@ -92,8 +92,8 @@ describe('the reminder at each start', () => {
 })
 
 // The session's own describe_session call, as the model makes it.
-const describe_ = ($: { tool: { call: (input: never) => Promise<{ text?: string; deny?: string }> } }, title: string, line: string) =>
-  $.tool.call({ tool: TOOL_NAME, title, line } as never)
+const describe_ = ($: { tool: { call: (input: never) => Promise<unknown> } }, title: string, line: string) =>
+  $.tool.call({ tool: TOOL_NAME, title, line } as never) as Promise<{ text?: string; deny?: string; result?: unknown }>
 const held = (w: ReturnType<typeof world>) => JSON.parse(w.files.get(roleFile(ROOT, SESSION)) ?? 'null') as Role | null
 const account = ($: { command: { run: (input: never) => Promise<unknown> } }, args: string) =>
   $.command.run({ command: 'account', args } as never).then(answer => (answer as { text: string }).text)
@@ -110,6 +110,8 @@ describe('describing the session', () => {
     await $.session.start(START)
     const said = await describe_($, ' Quality   Control ', 'reviews lectures')
     expect(said.text).toContain('This session is "Quality Control": reviews lectures')
+    // What the model reads: a registered tool's result is text, as the engine requires.
+    expect(said.result).toBe(said.text)
     expect(held(w)).toMatchObject({ title: 'Quality Control', line: 'reviews lectures', titleBy: 'session' })
     expect(w.modes).toContain(`mkdir -p -m 700 ${ROOT}/roles`)
     expect(w.modes).toContain(`chmod 600 ${roleFile(ROOT, SESSION)}`)
