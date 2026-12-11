@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.46.2 (2026-12-12)
+
+- A picture, video poster or sound length under a tool row is prepared on a timer, outside the draw that first asked for it. The engine abandons a draw when a newer draw of the same row replaces it, and the commands that draw started end with it. A copy made inside a draw failed with "$.process.run(getconf) aborted", and the plugin then kept that failure for the file for the rest of the session. Every draw now waits on the one job, the rows are drawn again when it settles, and only a real failure, such as a file sips cannot read, is kept.
+
 ## 0.46.1 (2026-12-11)
 
 - `describe_session` answers with its text. It returned an object, which Claude Code refuses as a registered tool's result, so the first live call failed.

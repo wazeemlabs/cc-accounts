@@ -99,6 +99,15 @@ export function isMissing(error: unknown): boolean {
 // time, a failure too, so a bad file is not retried at every redraw; a
 // changed file is. A file rewritten many times adds a key each time, so
 // past MEMO_KEYS the memo starts over rather than grow for the session.
+//
+// `make` runs on a timer, never in the draw that first asked: the engine
+// abandons a `ui.render` dispatch when a newer draw of its row replaces it,
+// and the `$` calls in flight end with it. A job made inside a draw failed
+// with "$.process.run(getconf) aborted" (2026-12-12), and the memo then kept
+// that failure for the file and the session. A timer is a dispatch of its
+// own, so the job runs to its end and every draw waits on the same one. A
+// draw abandoned while it waited has drawn the row alone, so a settled job
+// draws the rows again, as playing does.
 const MEMO_KEYS = 256
 
 export async function once<T>(
@@ -118,7 +127,14 @@ export async function once<T>(
   let job = memo.get(key)
   if (job === undefined) {
     if (memo.size >= MEMO_KEYS) memo.clear()
-    job = make(mtime)
+    job = new Promise<T>((resolve, reject) => {
+      $.clock.after(0, () => {
+        make(mtime)
+          .then(resolve, reject)
+          .then(() => $.ui.invalidate('ui.render'))
+          .catch(error => $.ui.log(`redrawing after ${path} failed (${String(error)})`, { to: 'debug' }))
+      })
+    })
     memo.set(key, job)
   }
   return job

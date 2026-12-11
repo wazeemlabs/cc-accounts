@@ -1,7 +1,7 @@
 // Pictures under tool rows: which calls hold one, and the box that keeps a
 // picture's shape, since the terminal stretches it to fill the box.
 import { describe, expect, test } from 'claude-code/testing'
-import { MAX_COLUMNS, MAX_ROWS, boxFor, cacheName, clock, isMissing, kindOf, mediaPaths, pathHash } from '../hooks/media-files'
+import { MAX_COLUMNS, MAX_ROWS, boxFor, cacheName, clock, isMissing, kindOf, mediaPaths, once, pathHash } from '../hooks/media-files'
 import { FRAME_SIDE, frameSize, soundPlayer } from '../hooks/players'
 
 const done = { isRunning: false, isErrored: false }
@@ -100,5 +100,60 @@ describe('the copies in the temporary folder', () => {
     expect(isMissing(new Error('stat /x failed: ENOENT'))).toBe(true)
     expect(isMissing(new Error('stat /x failed: EACCES'))).toBe(false)
     expect(isMissing('ENOENT')).toBe(false)
+  })
+})
+
+// Lets the promise chains under way run to their end.
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+}
+
+// An engine with one file, timers the test fires, and a count of redraws.
+function engine() {
+  const timers: (() => void)[] = []
+  const seen = { redraws: 0, logged: [] as string[] }
+  const $ = {
+    fs: { stat: async () => ({ kind: 'file', mtimeMs: 7 }) },
+    clock: { after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} } } },
+    ui: { invalidate: () => { seen.redraws++ }, log: (text: string) => { seen.logged.push(text) } },
+  } as never
+  const fire = async () => {
+    for (const fn of timers.splice(0)) fn()
+    await settle()
+  }
+  return { $, fire, seen }
+}
+
+describe('a file is prepared once, outside the draw that asked', () => {
+  test('the job starts on a timer, not in the draw, and every draw waits on it', async () => {
+    const { $, fire, seen } = engine()
+    const memo = new Map<string, Promise<number>>()
+    let made = 0
+    const make = async () => ++made
+    const first = once($, memo, '/a.jpg', make)
+    const second = once($, memo, '/a.jpg', make)
+    await settle()
+    expect(made).toBe(0)
+    await fire()
+    expect([await first, await second]).toEqual([1, 1])
+    expect(made).toBe(1)
+    // A draw given up while it waited is drawn again.
+    expect(seen.redraws).toBe(1)
+  })
+
+  test('a failure is kept for the file, so a bad file is not tried at every redraw', async () => {
+    const { $, fire, seen } = engine()
+    const memo = new Map<string, Promise<number>>()
+    let made = 0
+    const make = async (): Promise<number> => { made++; throw new Error('sips could not convert it') }
+    const first = once($, memo, '/a.jpg', make)
+    first.catch(() => {})   // read below, after the timer fires
+    await settle()
+    await fire()
+    await expect(first).rejects.toThrow('sips')
+    await expect(once($, memo, '/a.jpg', make)).rejects.toThrow('sips')
+    await fire()
+    expect(made).toBe(1)
+    expect(seen.redraws).toBe(1)
   })
 })
