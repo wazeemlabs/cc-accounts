@@ -155,6 +155,14 @@ class SetupKeeps(unittest.TestCase):
         setup.note(line(control('a', 'apply_flag_settings', settings={'effortLevel': 'low'})))
         self.assertEqual(setup.replay(kept={'effort': 'xhigh'}), [])
 
+    def test_the_panels_mode_pick_is_left_to_the_kept_mode(self):
+        setup = stream.protocol.Setup()
+        setup.note(line(control('p1', 'initialize')))
+        setup.note(line(control('p3', 'set_permission_mode', mode='plan')))
+        setup.note(line(control('a', 'apply_flag_settings', settings={'effortLevel': 'low'})))
+        replayed = self.requests(setup.replay(kept={'mode': 'bypassPermissions'}))
+        self.assertEqual([request['subtype'] for request in replayed], ['initialize', 'apply_flag_settings'])
+
     def test_relaunch_args_carry_the_kept_model_and_effort(self):
         self.assertEqual(
             stream.relaunch_args(['--model', 'opus', '--input-format', 'stream-json', '--resume', 'old'], ID,

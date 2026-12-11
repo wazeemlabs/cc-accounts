@@ -1,11 +1,15 @@
-// What a move keeps of the session as it runs: its model and its effort. A
+// What a move keeps of the session as it runs: its model, its effort and its
+// permission mode. A
 // new process starts on the model and effort Claude Code is configured with,
 // not the ones the session ran on, so a model picked with /model (the VS
 // Code panel then replayed its own older pick) and an effort set for the
 // session alone were lost at every move (2026-11-14: a session on Fable 5.2
 // came back on Opus 5.5). Before it ends the process, the plugin writes them
 // beside the switch file, one `<name> <value>` line each; cca and cca-stream
-// start the new process with them (cca-keep-args, kept_options).
+// start the new process with them (cca-keep-args, kept_options). The
+// permission mode is the one in force now, Shift+Tab's included: the new
+// process otherwise starts in the mode its first launch named, and a session
+// moved out of bypass came back asking for every command (2026-12-12).
 //
 // The file also names the hand-over (`own <own.py options as JSON>`): the
 // conversation is given to the account it reopens on (hooks/own.py) by
@@ -20,6 +24,11 @@ import { configFileOf } from './accounts'
 import { context, describeError, run, runOnTranscript, writeAtomic } from './context'
 import { transcriptArgs } from './prune'
 
+// The modes `claude --permission-mode` takes (2.1.341; it lists `manual` and
+// takes `default`, the engine's own name for it).
+export const MODES: ReadonlySet<string> = new Set(['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'])
+// The engine's permission mode, as settings spell it.
+const MODE = { plugin: 'engine', key: 'mode' } as const
 // The levels `claude --effort` takes (2.1.325).
 export const EFFORTS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
 // The query sources of main-loop requests: the VS Code panel's (stream-json)
@@ -35,14 +44,15 @@ export function isMainSource(querySource: string): boolean {
 // A model id or alias as Claude Code takes it: `claude-fable-5-2[1m]`, `opus`.
 const MODEL = /^[A-Za-z0-9._:/[\]-]+$/
 
-export type Kept = { model: string | undefined; effort: string | undefined }
+export type Kept = { model: string | undefined; effort: string | undefined; mode?: string | undefined }
 
 export function keptFile(switchFile: string): string {
   return `${switchFile}.keep`
 }
 
 export function formatKept(kept: Kept): string {
-  return `${kept.model === undefined ? '' : `model ${kept.model}\n`}${kept.effort === undefined ? '' : `effort ${kept.effort}\n`}`
+  const line = (name: string, value: string | undefined) => (value === undefined ? '' : `${name} ${value}\n`)
+  return line('model', kept.model) + line('effort', kept.effort) + line('mode', kept.mode)
 }
 
 export function formatOwn(own: string[] | undefined): string {
@@ -81,6 +91,22 @@ export function effortIn(rows: string): string | undefined {
   return undefined
 }
 
+// The permission mode in force now, when it is one `--permission-mode`
+// takes. What is left out starts the new process in the mode its first
+// launch named: a host that serves no mode (undefined) quietly, a value that
+// cannot be passed on or a read that fails with a line saying so.
+export async function modeNow($: EngineInterface): Promise<string | undefined> {
+  try {
+    const { value } = await $.state.get(MODE)
+    if (value === undefined) return undefined
+    if (typeof value === 'string' && MODES.has(value)) return value
+    $.ui.log(`this session's permission mode (${JSON.stringify(value)}) is not one to pass on; the move keeps the mode it was started in.`)
+  } catch (error) {
+    $.ui.log(`could not read this session's permission mode (${describeError(error)}); the move keeps the mode it was started in.`)
+  }
+  return undefined
+}
+
 // The model the session runs on, and the effort of its last main-loop
 // request. What cannot be read is left out, reported, and the new process
 // starts with Claude Code's own setting for it.
@@ -113,10 +139,10 @@ export async function keptNow($: EngineInterface): Promise<Kept> {
 // cannot keep them still moves, on Claude Code's own settings, and says so.
 export async function writeKept($: EngineInterface, switchFile: string, target: string, sessionId: string): Promise<void> {
   try {
-    const kept = await keptNow($)
+    const kept = { ...(await keptNow($)), mode: await modeNow($) }
     await writeAtomic($, keptFile(switchFile), formatKept(kept) + formatOwn(await ownArgs($, target, sessionId)))
   } catch (error) {
-    $.ui.log(`could not keep this session's model and effort for the move, or give the conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
+    $.ui.log(`could not keep this session's model, effort and permission mode for the move, or give the conversation to ${target} (${describeError(error)}); Claude Code may ask to change login or copy it.`)
   }
 }
 

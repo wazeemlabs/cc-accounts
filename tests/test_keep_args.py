@@ -113,6 +113,48 @@ class Kept(unittest.TestCase):
         self.file.write_text('model opus --dangerously-skip-permissions\nspeed fast\n\neffort high\nmodel\n')
         self.assertEqual(keep_args.read_kept(str(self.file)), {'effort': 'high'})
 
+class KeptMode(unittest.TestCase):
+    """The permission mode a move keeps: the one in force when it moved."""
+
+    def test_the_kept_mode_replaces_the_first_runs_in_either_spelling(self):
+        self.assertEqual(keep_args.with_kept(['--permission-mode', 'plan', '--verbose'], {'mode': 'acceptEdits'}),
+                         ['--verbose', '--permission-mode', 'acceptEdits'])
+        self.assertEqual(keep_args.with_kept(['--permission-mode=plan'], {'mode': 'auto'}), ['--permission-mode', 'auto'])
+
+    def test_bypass_kept_from_a_session_started_without_it_is_allowed(self):
+        self.assertEqual(keep_args.with_kept(['--model', 'x'], {'mode': 'bypassPermissions'}),
+                         ['--model', 'x', '--allow-dangerously-skip-permissions', '--permission-mode', 'bypassPermissions'])
+
+    def test_a_session_started_in_bypass_and_moved_out_of_it_keeps_its_mode_and_bypass_in_reach(self):
+        self.assertEqual(keep_args.with_kept(['--dangerously-skip-permissions', '--verbose'], {'mode': 'default'}),
+                         ['--verbose', '--allow-dangerously-skip-permissions', '--permission-mode', 'default'])
+
+    def test_bypass_allowed_at_launch_stays_allowed_once(self):
+        self.assertEqual(keep_args.with_kept(['--allow-dangerously-skip-permissions'], {'mode': 'bypassPermissions'}),
+                         ['--allow-dangerously-skip-permissions', '--permission-mode', 'bypassPermissions'])
+
+    def test_a_flag_is_not_given_the_next_option_as_its_value(self):
+        self.assertEqual(keep_args.with_kept(['--dangerously-skip-permissions', '--model', 'x'], {'mode': 'plan'}),
+                         ['--model', 'x', '--allow-dangerously-skip-permissions', '--permission-mode', 'plan'])
+
+    def test_without_a_kept_mode_the_bypass_options_stand(self):
+        self.assertEqual(keep_args.with_kept(['--dangerously-skip-permissions'], {'model': 'x'}),
+                         ['--dangerously-skip-permissions', '--model', 'x'])
+
+    def test_only_a_mode_the_cli_takes_is_read(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            kept = pathlib.Path(tmp) / 'switch.keep'
+            kept.write_text('mode bypassPermissions\n')
+            self.assertEqual(keep_args.read_kept(str(kept)), {'mode': 'bypassPermissions'})
+            kept.write_text('mode sudo\n')
+            self.assertEqual(keep_args.read_kept(str(kept)), {})
+
+    def test_a_remembered_mode_does_not_override_a_launch_in_bypass(self):
+        self.assertEqual(keep_args.with_remembered(['--dangerously-skip-permissions'], {'mode': 'plan'}),
+                         ['--dangerously-skip-permissions'])
+
+
 class HandOver(unittest.TestCase):
     """A move's hand-over: cca runs `cca-keep-args --kept` after the session
     has exited, and it gives the conversation to the account it reopens on."""

@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.47.0 (2026-12-12)
+
+- A switch keeps the session's permission mode, the one picked with Shift+Tab included. The new process started in the mode its first launch named, so a session in bypass came back asking before every command, and one moved out of bypass came back in it. The plugin writes `mode <mode>` beside the model and effort, and cca starts the new process with `--permission-mode` in its place. `--dangerously-skip-permissions` is replaced by `--allow-dangerously-skip-permissions` there, so Shift+Tab still reaches bypass. In VS Code the panel's own `set_permission_mode` is no longer replayed over it.
+
 ## 0.46.2 (2026-12-12)
 
 - A picture, video poster or sound length under a tool row is prepared on a timer, outside the draw that first asked for it. The engine abandons a draw when a newer draw of the same row replaces it, and the commands that draw started end with it. A copy made inside a draw failed with "$.process.run(getconf) aborted", and the plugin then kept that failure for the file for the rest of the session. Every draw now waits on the one job, the rows are drawn again when it settles, and only a real failure, such as a file sips cannot read, is kept.

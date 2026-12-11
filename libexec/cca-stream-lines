@@ -124,10 +124,10 @@ class Unread:
         return lines
 
 
-# What the panel's own picks of what a move keeps are named: the request that
-# sets the model, and the flag setting that sets the effort for the session
-# alone. The values the session ran on (cca-keep-args, read_kept) replace them.
-KEPT_REQUEST = {'model': 'set_model'}
+# What the panel's own picks of what a move keeps are named: the requests that
+# set the model and the permission mode, and the flag settings that set the
+# model and effort for the session alone. The values the session ran on (cca-keep-args, read_kept) replace them.
+KEPT_REQUEST = {'model': 'set_model', 'mode': 'set_permission_mode'}
 KEPT_FLAG = {'model': 'model', 'effort': 'effortLevel'}
 
 
@@ -182,7 +182,7 @@ class Setup:
                 self.replays += 1
                 request_id = f'{REPLAY_PREFIX}{self.replays}'
             lines.append(control_line({'type': 'control_request', 'request_id': request_id, 'request': request}))
-        flags = {key: value for key, value in self.flags.items() if key not in {KEPT_FLAG[name] for name in kept}}
+        flags = {key: value for key, value in self.flags.items() if key not in {KEPT_FLAG.get(name) for name in kept}}
         if flags:
             self.replays += 1
             lines.append(control_line({'type': 'control_request', 'request_id': f'{REPLAY_PREFIX}{self.replays}',

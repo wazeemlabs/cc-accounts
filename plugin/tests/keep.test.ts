@@ -71,6 +71,27 @@ describe('what a move keeps', () => {
     expect(w.files.get(KEPT)).toBe(OWN)
   })
 
+  test('the permission mode in force is kept, the one Shift+Tab chose included', async ($, on) => {
+    const w = world(on, TERMINAL)
+    w.state.set('engine.mode', 'bypassPermissions')
+    w.transcript.tail = `${request('low', 'repl_main_thread')}\n`
+    await $.session.start(START)
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.files.get(KEPT)).toBe('model claude-opus-5-5\neffort low\nmode bypassPermissions\n' + OWN)
+  })
+
+  test('a mode --permission-mode does not take is not passed on, and is said', async ($, on) => {
+    const w = world(on, TERMINAL)
+    w.state.set('engine.mode', 'bypassPermissions --add-dir /')
+    w.transcript.tail = `${request('low', 'repl_main_thread')}\n`
+    await $.session.start(START)
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.files.get(KEPT)).toBe('model claude-opus-5-5\neffort low\n' + OWN)
+    expect(w.logs.some(line => line.includes("this session's permission mode"))).toBe(true)
+  })
+
   test('a switch that cannot end the process is withdrawn with what it kept', async ($, on) => {
     const w = world(on, SUPERVISED, Infinity)
     await $.session.start(START)
