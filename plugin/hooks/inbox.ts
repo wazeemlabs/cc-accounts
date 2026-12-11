@@ -21,6 +21,7 @@
 import type { EngineInterface, On } from 'claude-code'
 import { context, describeError, run, runOnTranscript } from './context'
 import { ensurePrivateDir, readJson, writePrivate } from './private'
+import { titleRoute } from './roles'
 
 export const INBOX_DAYS = 2
 const READ_DOORS = new Set(['delivery', 'attachment', 'prompt', 'command'])
@@ -298,7 +299,15 @@ export function registerInbox(on: On): void {
   })
 
   on('session.send', async ($, e, next) => {
-    if (e.agentId !== undefined || !e.to.startsWith('uds:')) return next(e)
+    if (e.agentId !== undefined) return next(e)
+    // A name, not a socket: it may be a title a session holds (roles.ts).
+    if (!e.to.startsWith('uds:')) {
+      const titled = await titleRoute($, e.to)
+      if ('next' in titled) return next(e)
+      if ('refuse' in titled) return { isDelivered: false, reason: titled.refuse }
+      $.ui.log(`a message to "${e.to}" went to the session that holds that title, ${titled.to}.`, { to: 'debug' })
+      return next({ ...e, to: titled.to })
+    }
     let way: ReturnType<typeof route> = { next: true }
     try {
       const ctx = await context($)

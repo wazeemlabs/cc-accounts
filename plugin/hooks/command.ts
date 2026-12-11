@@ -12,6 +12,7 @@ import { save } from './saved'
 import { closeCommand } from './close'
 import { openDashboard } from './dashboard'
 import { formatSessions, gatherSessions } from './sessions'
+import { titleCommand } from './roles'
 import { describeSpare, parseCap, readSpares, setSpare } from './spare'
 import { readReading } from './survey'
 import { afterOf, describeEnding, describeWait, dropSwitch, leadOf, requestSwitch, type SwitchState } from './switching'
@@ -57,6 +58,7 @@ export async function accountCommand($: EngineInterface, args: string, state: Sw
     return { text: formatReport(await gatherReport($, ctx, preferred, await startOrDefault($, ctx, preferred), here)) }
   }
 
+  if (ask.kind === 'title') return { text: await titleCommand($, ctx, await $.session.id(), ask.text) }
   if (ask.kind === 'sessions') return { text: formatSessions(await gatherSessions($, ctx), await $.session.id()) }
   if (ask.kind === 'dashboard') return { text: await openDashboard($, ctx) }
   if (ask.kind === 'close') return { text: await closeCommand($, ctx, ask.target, ask.force) }

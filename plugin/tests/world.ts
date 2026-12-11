@@ -243,6 +243,13 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   on('session.compact', async (_$, e) => ({ messages: e.messages }))
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', async (_$, e) => ({ text: e.answer }))
+  // The tools the plugin registered, by name.
+  const tools = new Map<string, unknown>()
+  on('tool.register', async (_$, e) => {
+    tools.set(e.name, e)
+    // Plain data only crosses the engine: the engine itself adds `dispose`.
+    return { value: { tool: `mcp__cc-accounts__${e.name}` } as never }
+  })
   on('tool.call', async (_$, e) => {
     // A stop is a step of the switch: `ran` keeps it in order with the exit.
     if (e.tool === 'TaskStop') ran.push(`TaskStop ${(e as { task_id?: string }).task_id}`)
@@ -413,7 +420,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft, mtimes, cpu,
+    store, draft, mtimes, cpu, tools,
   }
 }
 

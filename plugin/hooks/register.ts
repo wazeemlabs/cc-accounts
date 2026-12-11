@@ -11,6 +11,7 @@ import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked 
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { pruneInboxes, registerInbox } from './inbox'
+import { registerRoles, startRoles } from './roles'
 import { checkFork } from './forks'
 import { registerPane } from './pane'
 import { prune } from './prune'
@@ -96,6 +97,7 @@ export const register: Register = on => {
   registerImages(on)
   registerWrap(on)
   registerInbox(on)
+  registerRoles(on)
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
   // still runs: it can wait on the machine's lock, and turns ending meanwhile
@@ -113,10 +115,11 @@ export const register: Register = on => {
     await $.command.register({
       name: 'account',
       description: 'Show or switch the Claude account this session runs on',
-      argumentHint: '[name [now] | default <name> | usage | priority [<weight> [<folder>]]]',
+      argumentHint: '[name [now] | default <name> | usage | title [<title> | off] | priority [<weight> [<folder>]]]',
     })
     const ctx = await context($)
     state.root = ctx?.root
+    await startRoles($, ctx)
     state.interactive = e.isInteractive
     // A reload of the plugin in this process: what the last load knew stands,
     // a queued switch included, and the conversation stays recorded on its

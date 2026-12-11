@@ -57,6 +57,8 @@ export type RunningEntry = {
   entrypoint: string
   startedAt: number | undefined
   idleSince: number | undefined
+  // The socket other sessions send to; '' where the entry names none.
+  socket: string
 }
 
 // The sessions whose processes still run: Claude Code's session list
@@ -96,6 +98,7 @@ export async function sessionList($: EngineInterface, ctx: Context): Promise<{ r
         entrypoint: typeof value.entrypoint === 'string' ? value.entrypoint : '',
         startedAt: typeof value.startedAt === 'number' ? value.startedAt : undefined,
         idleSince: value.status === 'idle' && typeof value.statusUpdatedAt === 'number' ? value.statusUpdatedAt : undefined,
+        socket: typeof value.messagingSocketPath === 'string' ? value.messagingSocketPath : '',
       })
     }
   }

@@ -7,6 +7,7 @@ export type Ask =
   | { kind: 'list' }
   | { kind: 'report' }
   | { kind: 'sessions' }
+  | { kind: 'title'; text: string }
   | { kind: 'dashboard' }
   | { kind: 'close'; target: string; force: boolean }
   | { kind: 'switch'; name: string; force: boolean }
@@ -22,6 +23,7 @@ export const USAGE =
   '/account usage (what is free on every account, and where each project runs), ' +
   '/account dashboard (a pane with every account and session, and buttons to switch and close), ' +
   '/account sessions (every running session, how long it has been idle and the memory it holds), ' +
+  '/account title [<title> | off] (the title other sessions find this one by; off lets the session set its own), ' +
   '/account close <session name or id> [now] (end another session; now ends one that is working), ' +
   '/account close stale (end every session idle for over a day that runs nothing), ' +
   '/account priority [<weight> [<folder>]] (how much a project matters; this one by default), ' +
@@ -57,6 +59,8 @@ export function parseAsk(args: string): Ask {
     const force = /\snow$/.test(named)
     return { kind: 'close', target: force ? unquoted(named.replace(/\s+now$/, '')) : named, force }
   }
+  // A title may hold spaces: everything after `title` is the title.
+  if (first === 'title') return { kind: 'title', text: unquoted(trimmed.slice('title'.length).trim()) }
   // A folder may hold spaces: everything after the weight is the folder.
   if (first === 'priority' || first === 'budget') {
     const folder = second === undefined ? undefined : unquoted(trimmed.slice(trimmed.indexOf(second) + second.length).trim())

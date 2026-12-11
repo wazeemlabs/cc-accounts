@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.46.0 (2026-12-11)
+
+- Sessions find each other by their job. Each keeps a short title and one line on what it is doing, set by the session with the new `describe_session` tool (it asks no permission, since it writes only the conversation's own file) and kept per conversation in `~/.claude-shared/accounts/roles`, so a restart, a move or a resume keeps it. Each start reminds the session to set them, or to check them. `/account title <title>` sets the title yourself; `off` hands it back. ListAgents is followed by a table of every running session with its title, name, project, state and line. A SendMessage to a title reaches the one running session that holds it: a name Claude Code resolves itself (a registry name, an agent of the session) is never readdressed, a session never reaches itself, and a title two sessions hold is refused with both named. On 11 Dec 2026 a session told its owner that the Quality Control session was not running, because Claude Code had named it after an unrelated task.
+
 ## 0.45.1 (2026-12-11)
 
 - `cca job run` runs the command with the caller's umask. The job folder's private 077 leaked into the work, so `make ship` extracted its tree 600/700 and the deployed web image could not read its own public files.

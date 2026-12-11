@@ -10,7 +10,7 @@ const NOW = Date.parse('2026-11-18T12:00:00Z')
 function entry(pid: number, extra: Partial<RunningEntry> = {}): RunningEntry {
   return {
     pid, sessionId: `s-${pid}`, cwd: '/Users/me/work/shop', name: `tab ${pid}`, active: true,
-    entrypoint: 'claude-vscode', startedAt: NOW - 3 * HOUR, idleSince: undefined, ...extra,
+    entrypoint: 'claude-vscode', startedAt: NOW - 3 * HOUR, idleSince: undefined, socket: '', ...extra,
   }
 }
 
