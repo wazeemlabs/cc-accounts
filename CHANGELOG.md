@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.47.1 (2026-12-15)
+
+- A conversation picked with `/resume` inside a running session goes on there when another account of the same organization started it. cca gave a conversation to its new account only when it started Claude Code with `--resume <id>`, so one picked in a running session stopped at "This session belongs to another account" at its first message. The plugin now runs the same hand-over (`own.py`) from a `session.load` hook before Claude Code loads the conversation (`plugin/hooks/own.ts`).
+
 ## 0.47.0 (2026-12-12)
 
 - A switch keeps the session's permission mode, the one picked with Shift+Tab included. The new process started in the mode its first launch named, so a session in bypass came back asking before every command, and one moved out of bypass came back in it. The plugin writes `mode <mode>` beside the model and effort, and cca starts the new process with `--permission-mode` in its place. `--dangerously-skip-permissions` is replaced by `--allow-dangerously-skip-permissions` there, so Shift+Tab still reaches bypass. In VS Code the panel's own `set_permission_mode` is no longer replayed over it.

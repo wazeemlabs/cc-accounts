@@ -11,6 +11,7 @@ import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked 
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { pruneInboxes, registerInbox } from './inbox'
+import { registerOwn } from './own'
 import { registerRoles, startRoles } from './roles'
 import { checkFork } from './forks'
 import { registerPane } from './pane'
@@ -97,6 +98,7 @@ export const register: Register = on => {
   registerImages(on)
   registerWrap(on)
   registerInbox(on)
+  registerOwn(on)
   registerRoles(on)
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
