@@ -11,7 +11,7 @@ import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked 
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { pruneInboxes, registerInbox } from './inbox'
-import { registerOwn } from './own'
+import { forgetHandover, newHandover, registerOwn } from './own'
 import { registerRoles, startRoles } from './roles'
 import { checkFork } from './forks'
 import { registerPane } from './pane'
@@ -98,7 +98,8 @@ export const register: Register = on => {
   registerImages(on)
   registerWrap(on)
   registerInbox(on)
-  registerOwn(on)
+  const handover = newHandover()
+  registerOwn(on, handover)
   registerRoles(on)
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
@@ -174,6 +175,7 @@ export const register: Register = on => {
   // tells whether its Stop hook ran.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      forgetHandover($, handover)
       state.turns += 1
       // A person, a wake or the resume started it: it waits for room no longer.
       state.waiting = undefined

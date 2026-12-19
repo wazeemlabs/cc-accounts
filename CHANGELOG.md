@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.47.2 (2026-12-19)
+
+- A conversation picked with `/resume` in a running session opens there when another account of the same organization started it. 0.47.1 gave it to the session's account from the `session.load` hook, but `/resume <id>` and the picker read the conversation, its owner included, before they raise that event, and the load wrote the old owner back as a new row: the session still stopped at "This session belongs to another account". When the hand-over changed the conversation, the hook now vetoes that load and loads the same id again once `/resume` has ended and the session is idle; that load reads the file as it is now. A turn started before then drops the reload and says how to open the conversation.
+
 ## 0.47.1 (2026-12-15)
 
 - A conversation picked with `/resume` inside a running session goes on there when another account of the same organization started it. cca gave a conversation to its new account only when it started Claude Code with `--resume <id>`, so one picked in a running session stopped at "This session belongs to another account" at its first message. The plugin now runs the same hand-over (`own.py`) from a `session.load` hook before Claude Code loads the conversation (`plugin/hooks/own.ts`).

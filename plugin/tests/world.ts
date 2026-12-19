@@ -281,13 +281,29 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   // Folders made and modes set, as their commands ran (inbox.ts).
   const modes: string[] = []
   // own.py's runs, and how many had run when each load reached the engine;
-  // `fail`: what a failing run prints. The engine's side of a load answers
+  // `fail`: what a failing run prints; `foreign`: the conversations another
+  // account owns, each given away (a line printed) at its first run; `loaded`:
+  // the ids that reached the engine; `refuse`: what the engine's load throws,
+  // as it does under a turn or a dialog. The engine's side of a load answers
   // { skip }: { id } is core's alone, and a test's hook may not give one.
-  const owns = { argv: [] as string[][], atLoad: [] as number[], fail: undefined as string | undefined }
-  on('session.load', async () => {
+  const owns = {
+    argv: [] as string[][],
+    atLoad: [] as number[],
+    loaded: [] as (string | undefined)[],
+    fail: undefined as string | undefined,
+    foreign: new Set<string>(),
+    refuse: undefined as string | undefined,
+  }
+  on('session.load', async (_$, e) => {
+    if (owns.refuse !== undefined) throw new Error(owns.refuse)
     owns.atLoad.push(owns.argv.length)
+    owns.loaded.push(e.id)
     return { skip: 'loaded by the test engine' }
   })
+  // What the session is doing, as `$.session.info()` reads it (own.ts).
+  const activity = { status: 'idle' as 'busy' | 'waiting' | 'idle' }
+  on('session.state', async (_$, e) => ({ status: e.status }))
+  on('session.info', async () => ({ value: { transcriptPath: '', state: { status: activity.status } } as never }))
   const done = (exitCode: number, stderr = '') =>
     ({ value: { exitCode, stdout: '', stderr, isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', async (_$, e) => {
@@ -295,7 +311,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     // own.py: a conversation given to this session's account (own.ts).
     if (e.argv[0] === 'python3' && (e.argv[1] ?? '').endsWith('/own.py')) {
       owns.argv.push([...e.argv])
-      return owns.fail === undefined ? done(0, '') : done(1, owns.fail)
+      if (owns.fail !== undefined) return done(1, owns.fail)
+      const session = e.argv[e.argv.indexOf('--session') + 1] ?? ''
+      if (!owns.foreign.delete(session)) return done(0, '')
+      return { value: { exitCode: 0, stdout: `${session}.jsonl: now owned by account x\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'env' && e.argv[1] === 'CCA_PROBE=1' && (e.argv[2] ?? '').endsWith('/bin/cca')) {
       // A probe of an account (probe.ts): the run saves the reading its
@@ -433,7 +452,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft, mtimes, cpu, tools, owns,
+    store, draft, mtimes, cpu, tools, owns, activity,
   }
 }
 
