@@ -225,7 +225,8 @@ export function parkedText(project: ProjectBudget, found: Plan, now: number): st
   const when = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`
   return `${projectName(project.folder)} has spent ${points(project.spent)} of the ${points(project.allowance)} ` +
     `points its sessions may use today (${points(project.allowedNow)} by now). This session is parked until the ` +
-    `allowance catches up or the UTC day turns in ${when}. Stop here; do not retry: this session is told when it may go on.`
+    `allowance catches up or the UTC day turns in ${when}. If a goal is set, call PauseGoal, the one call allowed, so it ` +
+    `does not start another turn. Then stop here; do not retry: this session is told when it may go on.`
 }
 
 // The budgets section of /account usage and /account budget.

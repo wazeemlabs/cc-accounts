@@ -106,6 +106,13 @@ describe('a parked session is woken once its project is within its budget again'
     expect(w.submitted).toEqual([wakeText('/work')])
   })
 
+  test('a parked session may still read and pause its goal, so the goal stops prompting', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    await refused($, w)
+    for (const tool of ['GetGoal', 'PauseGoal']) expect('deny' in (await $.tool.call({ tool } as never))).toBe(false)
+    expect('deny' in (await $.tool.call(read('Read')))).toBe(true)
+  })
+
   test('a turn a person starts in a refused session drops its record, which a refusal in it writes again', async ($, on) => {
     const w = world(on, SUPERVISED)
     await refused($, w)

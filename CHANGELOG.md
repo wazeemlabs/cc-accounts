@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.47.3 (2026-12-21)
+
+- A parked session with a `/goal` set no longer loops. Its goal started a new turn after every turn that ended unmet, and each one ended at its first refused call or with a line saying it was still parked, so the session spent tokens on refusals until the day turned. GetGoal and PauseGoal now run while parked, and the refusal tells the session to pause a set goal before it stops.
+
 ## 0.47.2 (2026-12-19)
 
 - A conversation picked with `/resume` in a running session opens there when another account of the same organization started it. 0.47.1 gave it to the session's account from the `session.load` hook, but `/resume <id>` and the picker read the conversation, its owner included, before they raise that event, and the load wrote the old owner back as a new row: the session still stopped at "This session belongs to another account". When the hand-over changed the conversation, the hook now vetoes that load and loads the same id again once `/resume` has ended and the session is idle; that load reads the file as it is now. A turn started before then drops the reload and says how to open the conversation.

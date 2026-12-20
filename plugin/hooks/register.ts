@@ -7,7 +7,7 @@ import { balance, noteMeasure, recheck, showStatus, startOrDefault, WAIT_MS } fr
 import { context, describeError, exitOf, record, type Context } from './context'
 import { remember } from './keep'
 import { projectName } from './priorities'
-import { forgetRefused, noteRefused, parkedFile, parkedNow, WAKE_MS, wakeParked } from './parking'
+import { forgetRefused, noteRefused, PARKED_ALLOWED, parkedFile, parkedNow, WAKE_MS, wakeParked } from './parking'
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { pruneInboxes, registerInbox } from './inbox'
@@ -298,7 +298,7 @@ export const register: Register = on => {
   // Background work started since the last Stop hook, for a turn that ends
   // without one.
   on('tool.call', async ($, e, next) => {
-    if (parked.project !== undefined) {
+    if (parked.project !== undefined && !PARKED_ALLOWED.has(e.tool)) {
       const ctx = await context($)
       const now = await $.clock.now()
       const found = ctx === undefined ? undefined : await park($, ctx, parked, now)

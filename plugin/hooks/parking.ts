@@ -23,6 +23,12 @@ import { sessionList } from './survey'
 
 export const WAKE_MS = 60_000
 
+// The calls a parked session may still make: reading and pausing its /goal.
+// A goal's evaluator starts a new turn after each one that ends unmet, and a
+// parked session's turns end unmet at its first refused call, so without
+// PauseGoal it loops, spending tokens on refusals until the day turns.
+export const PARKED_ALLOWED: ReadonlySet<string> = new Set(['GetGoal', 'PauseGoal'])
+
 export type Overrun = { project: ProjectBudget; plan: Plan }
 
 // The project over its allowance now that a session working in a folder
