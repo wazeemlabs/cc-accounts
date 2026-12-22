@@ -18,7 +18,9 @@ check "its first line names the job and its folder" "1" "$(echo "$out" | head -1
 
 "$CCA" job run 'echo start; sleep 60' > "$LOG.stop" 2>&1 & follower=$!
 sleep 1.5; id="$(id_of "$LOG.stop")"; work="$(cat "$jobs_dir/$id/pid")"
-kill "$follower"
+# Reaped, as Claude Code reaps the shell it stops: a zombie still answers
+# kill -0 on Linux, so the supervisor would take it for a follower.
+kill "$follower"; wait "$follower" 2>/dev/null
 gone "$work"; check "stopping the follower stops the work" "0" "$?"
 sleep 1.5; check "and its folder goes, as nobody will follow it again" "no" "$([[ -d "$jobs_dir/$id" ]] && echo yes || echo no)"
 
@@ -61,7 +63,7 @@ out="$(cd /tmp && bash -c "source $snap; \"$CCA\" job run 'greet there; echo; pw
 check "the work gets the calling shell's functions from its snapshot, its folder and its exports" "hello there|/tmp|carried" "$out"
 
 # shellcheck disable=SC2016 # the job's shell expands it, not this one
-out="$( (umask 022; "$CCA" job run 'umask; f="$(mktemp -d)/f"; touch "$f"; stat -f %Lp "$f"') 2>&1 | sed 1d | head -2 | paste -sd'|' -)"
+out="$( (umask 022; "$CCA" job run 'umask; f="$(mktemp -d)/f"; touch "$f"; stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f"') 2>&1 | sed 1d | head -2 | paste -sd'|' -)"
 check "the work runs with the caller's umask, not the job folder's private one" "0022|644" "$out"
 out="$( (umask 027; "$CCA" job run 'umask') 2>&1 | sed -n 2p)"
 check "and a stricter caller's umask is kept as it is" "0027" "$out"
