@@ -5,6 +5,7 @@ All notable changes to cc-accounts are listed here. Versions follow [Semantic Ve
 ## 0.47.4 (2026-12-22)
 
 - A switch no longer waits for a background shell that only follows a cca job. Every background Bash call has been a cca job since 0.42.0, so a move, the balancer's included, waited for each job's whole run: a session following long test runs stayed queued on an account it was spending while the switch never came. The switch now keeps the job running, stops its follower, and tells the reopened conversation to run `cca job attach <id>`. A job that cannot be kept holds the switch as before. `/account` says how many jobs it keeps.
+- On Linux a cca job whose follower was stopped took the whole 10-second grace and a KILL to stop, even when it ended at once on TERM. The supervisor waited for the job's process group to empty while the work, its own unreaped child, still counted in it. It now reaps the work while it waits.
 
 ## 0.47.3 (2026-12-21)
 

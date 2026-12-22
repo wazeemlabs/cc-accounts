@@ -88,6 +88,12 @@ sub supervise {
       or die "cca job: cannot run bash: $!\n";
   }
   spew("$dir/pid", "$work\n");
+  # When the work was sent TERM for a follower that went: KILL follows after
+  # the grace. Waited for here, not in stop_group, because the work is this
+  # process's child: until it is reaped it is a zombie, which Linux still
+  # counts in its process group, so stop_group's wait would always sit out
+  # the whole grace.
+  my $kill_at;
   while (1) {
     my $done = waitpid($work, WNOHANG);
     if ($done == $work) {
@@ -99,12 +105,14 @@ sub supervise {
       system('rm', '-rf', $dir) if (slurp("$dir/stopped") // '') eq 'follower gone';
       exit 0;
     }
-    my $follower = slurp("$dir/follower");
-    if (!-e "$dir/keep" && !alive($follower)) {
+    if (defined $kill_at) {
+      kill('KILL', -$work) if time() >= $kill_at;
+    } elsif (!-e "$dir/keep" && !alive(slurp("$dir/follower"))) {
       spew("$dir/stopped", "follower gone\n");
-      stop_group($work);
+      kill('TERM', -$work);
+      $kill_at = time() + $GRACE;
     }
-    sleep $TICK;
+    sleep(defined $kill_at ? 0.25 : $TICK);
   }
 }
 
