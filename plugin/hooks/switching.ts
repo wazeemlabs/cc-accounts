@@ -44,8 +44,13 @@ export type Pending = {
 }
 
 // What a switch waits for: the turn in flight and the background work. The
-// `watches` it ends without waiting (background.ts, isWatch).
-export type Wait = { turn: boolean; tasks: Task[]; watches: Task[] }
+// `watches` it ends without waiting (background.ts, isWatch), and the
+// `followers` too: shells that only follow a cca job (jobs.ts), whose work
+// runs under its own supervisor and goes on once the switch keeps it, the
+// reopened conversation following it again. A move that waited for one
+// waited for the job's whole run (2026-12-22: a session's moves sat queued
+// behind test runs it followed for hours while its account ran out).
+export type Wait = { turn: boolean; tasks: Task[]; watches: Task[]; followers: Task[] }
 
 // One process's state: /account only ever ends its own process. A hot reload
 // of the plugin loads the module again in the same process, so what must
@@ -125,7 +130,12 @@ export function describeWait(wait: Wait): string {
 // nothing where the switch ends neither.
 export function describeEnding(wait: Wait): string {
   const waited = describeWait(wait)
-  const parts = [waited === '' ? '' : `stopping ${waited}`, wait.watches.length > 0 ? `ending ${describeWatches(wait.watches)}` : '']
+  const followed = wait.followers.length
+  const parts = [
+    waited === '' ? '' : `stopping ${waited}`,
+    wait.watches.length > 0 ? `ending ${describeWatches(wait.watches)}` : '',
+    followed > 0 ? `keeping ${followed} cca job${followed === 1 ? '' : 's'} running to follow again` : '',
+  ]
   return parts.filter(part => part !== '').join(' and ')
 }
 
@@ -140,7 +150,14 @@ export async function waitingFor($: EngineInterface, state: SwitchState): Promis
     }
   }
   const all = [...state.tasks.values()]
-  return { turn: state.turns > 0, tasks: working(all), watches: all.filter(isWatch) }
+  const busy = working(all)
+  const jobs = await jobsOf($, busy)
+  return {
+    turn: state.turns > 0,
+    tasks: busy.filter(task => !jobs.has(task.id)),
+    watches: all.filter(isWatch),
+    followers: busy.filter(task => jobs.has(task.id)),
+  }
 }
 
 // At a main-loop turn's end: the work its Stop hook listed replaces what was
@@ -341,19 +358,33 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       return
     }
     // Ended: everything still running, which a switch nothing forced gets
-    // here with only when that is watches and the tasks a restart may end.
-    const all = [...ended.tasks, ...ended.watches]
+    // here with only when that is watches, followers of cca jobs and the
+    // tasks a restart may end.
+    const all = [...ended.tasks, ...ended.followers, ...ended.watches]
     // Named to the reopened conversation: the work the account forced it to
     // stop, and every watch, an artifact's among them (whether Claude Code
     // arms a watch stopped this way again on resume is not promised, and
     // starting one that runs already changes nothing). A person who forced a
     // switch knows the work it stopped.
-    const named = stop === undefined ? [...ends, ...ended.watches] : all
+    const named = stop === undefined ? [...ends, ...ended.followers, ...ended.watches] : all
     // A shell that follows a cca job is kept running before its follower
     // ends, by /exit's stops or by the signals that end a stream session.
     const jobs = await jobsOf($, all)
     kept = [...jobs.values()]
-    await keepJobs($, kept)
+    try {
+      await keepJobs($, kept)
+    } catch (error) {
+      // A job that cannot be kept would stop with its follower. A move
+      // nothing forced waits for it as for any work, and each turn's end
+      // tries again; anything else fails below, which removes the keep files.
+      if (pending.force || restart !== undefined) throw error
+      await unkeep($, kept)
+      kept = []
+      state.pending = pending
+      await save($, state)
+      $.ui.log(`the switch to ${target} waits: ${describeError(error)}.`)
+      return
+    }
     const stopped = named.filter(task => !isLostWatch(task.description, left)).map(task => nameStopped(task, jobs.get(task.id)))
     // Only /exit asks about running work; the signals that end a stream
     // session do not, and a stream switch that cannot end the process runs on
@@ -382,13 +413,17 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)
     if (savedUnder !== undefined) await restoreAndTell($, savedUnder, exit.sessionId)
-    // The session runs on: a TaskStop of a job's follower stops its work again.
-    for (const job of kept) {
-      const removed = await run($, ['rm', '-f', `${job.dir}/keep`])
-      if (removed.exitCode !== 0) $.ui.log(`cca job ${job.id} keeps running when its follower is stopped: ${removed.stderr.trim()}`)
-    }
+    await unkeep($, kept)
   } finally {
     state.ending = false
+  }
+}
+
+// The session runs on: a TaskStop of a job's follower stops its work again.
+async function unkeep($: EngineInterface, jobs: readonly Job[]): Promise<void> {
+  for (const job of jobs) {
+    const removed = await run($, ['rm', '-f', `${job.dir}/keep`])
+    if (removed.exitCode !== 0) $.ui.log(`cca job ${job.id} keeps running when its follower is stopped: ${removed.stderr.trim()}`)
   }
 }
 

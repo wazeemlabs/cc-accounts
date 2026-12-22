@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.47.4 (2026-12-22)
+
+- A switch no longer waits for a background shell that only follows a cca job. Every background Bash call has been a cca job since 0.42.0, so a move, the balancer's included, waited for each job's whole run: a session following long test runs stayed queued on an account it was spending while the switch never came. The switch now keeps the job running, stops its follower, and tells the reopened conversation to run `cca job attach <id>`. A job that cannot be kept holds the switch as before. `/account` says how many jobs it keeps.
+
 ## 0.47.3 (2026-12-21)
 
 - A parked session with a `/goal` set no longer loops. Its goal started a new turn after every turn that ended unmet, and each one ended at its first refused call or with a line saying it was still parked, so the session spent tokens on refusals until the day turned. GetGoal and PauseGoal now run while parked, and the refusal tells the session to pause a set goal before it stops.
