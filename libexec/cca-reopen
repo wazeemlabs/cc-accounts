@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""cca-reopen --root DIR --shared DIR --cca PATH [--continue] [list | all | <number>]
+
+Reopens the conversations whose terminal was closed, or that a restart or a
+crash ended: each in a tab of its own, in the windows and the order they were
+in, with the tab names the person gave and the model, effort and permission
+mode it had. They are kept in sets, one per
+closing; with no argument it opens the last set. A conversation the person
+left (/exit) or that runs somewhere is in none (plugin/hooks/open.ts).
+With --continue, a session cut off in the middle of a turn is told to go on;
+otherwise it waits, as the others do, for its person.
+
+Ghostty opens the tabs, through its AppleScript. A tab that is still there, as
+after a restart, when Ghostty restores its windows with a new shell in each, is
+used instead of a new one. For sessions of another
+terminal it prints the command that reopens each.
+"""
+import argparse
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'plugin', 'hooks'))
+from open_sessions import UUID, places, processes, read_json, records, runs, write_json  # noqa: E402
+
+# Windows closed one after another, each with its question whether to close
+# it, are one set: a longer gap between two sessions' ends starts another.
+SET_GAP = 120
+# What `all` goes back to: a tab closed for good without /exit is on record too.
+ALL_SECONDS = 86400
+# What closed this long before the machine started was closed by the restart.
+RESTART_SECONDS = 300
+# A tab just opened takes this long at most to start its session, which then
+# is on record as running. Until then a second `cca reopen` leaves it out.
+OPENING_SECONDS = 120
+LISTED = 10
+MODE = re.compile(r'^[A-Za-z]+$')
+SHELLS = {'zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'nu'}
+# `<pid of what runs in front> <terminal id>`, a line per terminal.
+TERMINALS = '''
+tell application "Ghostty"
+  set out to ""
+  set ids to id of terminals
+  set pids to pid of terminals
+  repeat with n from 1 to count of ids
+    set out to out & (item n of pids) & " " & (item n of ids) & linefeed
+  end repeat
+  return out
+end tell
+'''
+GO_ON = ('[cc-accounts] This session was ended in the middle of your last turn (its terminal was closed, or the machine restarted) '
+         'and has now been reopened. Check what that turn had finished and which background work still runs, then go on with it.')
+
+
+def boot_seconds():
+    """When the machine started; None when it does not say."""
+    try:
+        if sys.platform == 'darwin':
+            text = subprocess.run(['sysctl', '-n', 'kern.boottime'], capture_output=True, text=True, check=True).stdout
+            match = re.search(r'sec = (\d+)', text)
+        else:
+            match = re.search(r'^btime (\d+)', pathlib.Path('/proc/stat').read_text(), re.M)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f'cca: could not read when this machine started ({error})', file=sys.stderr)
+        return None
+    return int(match.group(1)) if match else None
+
+
+def closed_seconds(record, boot):
+    """When the conversation left the screen. One with no closing time was
+    ended by a restart, when the machine has started since it was last seen,
+    or by a crash, soon after."""
+    seen = record.get('closedAt', record['at']) / 1000
+    if boot is not None and seen < boot and ('closedAt' not in record or boot - seen <= RESTART_SECONDS):
+        return boot
+    return seen
+
+
+def registered(shared, running):
+    """The conversations Claude Code's own list says run now, in any app."""
+    found = set()
+    for path in (shared / 'sessions').glob('*.json'):
+        value = read_json(path)
+        if isinstance(value, dict) and runs(running, value.get('pid'), str(value.get('procStart', ''))):
+            found.add(value.get('sessionId'))
+    return found
+
+
+def closed_sets(root, shared, now, boot, running):
+    """The closed conversations, newest set first, each a list of records."""
+    live = registered(shared, running)
+    held = places(root)
+    found = []
+    for session, record in records(root).items():
+        if session in live or runs(running, record['pid'], record['started']):
+            continue
+        if now - record.get('reopenedAt', 0) / 1000 < OPENING_SECONDS:
+            continue
+        # A session closed before its first message left nothing to reopen.
+        if next((shared / 'projects').glob(f'*/{session}.jsonl'), None) is None:
+            continue
+        found.append({**record, 'closed': closed_seconds(record, boot), 'place': held.get(session),
+                      'working': was_working(root, session)})
+    found.sort(key=lambda record: -record['closed'])
+    sets = []
+    for record in found:
+        if sets and sets[-1][-1]['closed'] - record['closed'] <= SET_GAP:
+            sets[-1].append(record)
+        else:
+            sets.append([record])
+    return sets
+
+
+def windows_of(closed):
+    """The set as windows of tabs of splits, the front window last, as they
+    are opened. Sessions Ghostty never placed share one window."""
+    windows = {}
+    for record in closed:
+        place = record['place'] or {}
+        tabs = windows.setdefault(place.get('window', ''), {})
+        tabs.setdefault(place.get('tab', record['sessionId']), []).append(record)
+
+    def at(record, key, default=0):
+        return (record['place'] or {}).get(key, default)
+
+    ordered = []
+    for tabs in windows.values():
+        panes = [sorted(tab, key=lambda record: at(record, 'pane')) for tab in tabs.values()]
+        panes.sort(key=lambda tab: (at(tab[0], 'index'), tab[0]['at']))
+        ordered.append(panes)
+    ordered.sort(key=lambda window: -max(at(record, 'windowAt') for tab in window for record in tab))
+    return ordered
+
+
+def command(record, cca, go_on=False):
+    words = [cca, 'run', '--resume', record['sessionId']]
+    mode = record.get('mode')
+    if isinstance(mode, str) and MODE.match(mode):
+        words += ['--permission-mode', mode]
+    if go_on and record['working']:
+        words.append(GO_ON)
+    return shlex.join(words)
+
+
+def quoted(text):
+    """An AppleScript string."""
+    escaped = text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r')
+    return f'"{escaped}"'
+
+
+def waiting_terminals():
+    """The ids of Ghostty's terminals that sit at a shell's prompt. None when
+    Ghostty does not answer: opening the tabs then says why."""
+    done = subprocess.run(['osascript', '-e', TERMINALS], capture_output=True, text=True)
+    pids = {}
+    for line in done.stdout.splitlines():
+        pid, _, terminal = line.partition(' ')
+        if pid.isdigit() and terminal:
+            pids[int(pid)] = terminal
+    if not pids:
+        return set()
+    named = subprocess.run(['ps', '-o', 'pid=,comm=', '-p', ','.join(map(str, pids))], capture_output=True, text=True).stdout
+    found = set()
+    for line in named.splitlines():
+        pid, _, name = line.strip().partition(' ')
+        if os.path.basename(name.strip()).lstrip('-') in SHELLS:
+            found.add(pids[int(pid)])
+    return found
+
+
+def typed(record, cca, env, go_on):
+    """The lines that type the command at the prompt of the session's own tab."""
+    line = f'cd {shlex.quote(record["cwd"])} && {"".join(shlex.quote(value) + " " for value in ["env", *env] if env)}{command(record, cca, go_on)}'
+    return [f'set s to first terminal whose id is {quoted(record["place"]["terminal"])}', f'input text {quoted(line)} to s', 'send key "enter" to s']
+
+
+def script(windows, cca, env, go_on=False, still=()):
+    """The AppleScript that opens `windows`, and first types into the tabs of
+    the sessions in `still`, which are there. The command is typed into the
+    tab's own shell, as the person would, so the shell is there after /exit."""
+    lines = ['tell application "Ghostty"', 'activate']
+    for record in still:
+        lines += typed(record, cca, env, go_on)
+    for window in windows:
+        shown = 1
+        for number, tab in enumerate(window, 1):
+            for pane, record in enumerate(tab):
+                fields = [f'initial working directory:{quoted(record["cwd"])}',
+                          f'initial input:{quoted(command(record, cca, go_on) + chr(10))}']
+                if env:
+                    fields.append('environment variables:{' + ', '.join(quoted(value) for value in env) + '}')
+                lines.append('set c to new surface configuration from {' + ', '.join(fields) + '}')
+                if pane > 0:
+                    lines.append('set s to split s direction right with configuration c')
+                elif number == 1:
+                    lines += ['set w to new window with configuration c', 'set s to terminal 1 of w']
+                else:
+                    lines += ['set t to new tab in w with configuration c', 'set s to terminal 1 of t']
+                if (record['place'] or {}).get('shown'):
+                    shown = number
+            given = (tab[0]['place'] or {}).get('given')
+            if given:
+                lines.append(f'set name override of tab {number} of w to {quoted(given)}')
+        lines.append(f'select tab (tab {shown} of w)')
+    return '\n'.join([*lines, 'end tell'])
+
+
+def ago(seconds):
+    if seconds < 60:
+        return 'just now'
+    for size, unit in ((86400, 'day'), (3600, 'hour'), (60, 'minute')):
+        if seconds >= size:
+            count = int(seconds // size)
+            return f'{count} {unit}{"" if count == 1 else "s"} ago'
+    raise AssertionError(seconds)
+
+
+def plural(count, noun):
+    return f'{count} {noun}{"" if count == 1 else "s"}'
+
+
+def title(root, record):
+    """The name the person gave its tab, else the title the session gave
+    itself (roles.ts), else its name."""
+    given = (record['place'] or {}).get('given')
+    if given:
+        return given
+    role = read_json(root / 'roles' / f'{record["sessionId"]}.json')
+    held = role.get('title') if isinstance(role, dict) else None
+    return (held if isinstance(held, str) and held else record['name']) or record['sessionId'][:8]
+
+
+def was_working(root, session):
+    """Whether a turn was cut off: its end never replaced its mark (background.ts)."""
+    mark = read_json(root / 'background' / session)
+    return isinstance(mark, dict) and isinstance(mark.get('turn'), str)
+
+
+def describe(root, closed):
+    """The set's lines, window by window, front window first."""
+    windows = windows_of(closed)[::-1]
+    rows = [(title(root, record)[:60], os.path.basename(record['cwd']), record['working'])
+            for window in windows for tab in window for record in tab]
+    width = max(len(name) for name, _, _ in rows)
+    lines, row = [], iter(rows)
+    for window in windows:
+        for number, _ in enumerate(record for tab in window for record in tab):
+            name, folder, working = next(row)
+            lead = '  -' if number == 0 and len(windows) > 1 else '   '
+            lines.append(f'{lead} {name:<{width}}  {folder}{"  (cut off mid-turn)" if working else ""}')
+    return lines
+
+
+def headline(closed, now):
+    windows = len(windows_of(closed))
+    where = f' in {plural(windows, "window")}' if any(record['place'] for record in closed) else ''
+    return f'{plural(len(closed), "session")}{where}, closed {ago(now - closed[0]["closed"])}'
+
+
+def reopen(closed, args, env):
+    """Opens the set; whether every session in it could be."""
+    gone = [record for record in closed if not os.path.isdir(record['cwd'])]
+    for record in gone:
+        print(f'cca: {title(args.root, record)} is left out: its folder {record["cwd"]} is gone', file=sys.stderr)
+    here = [record for record in closed if record not in gone]
+    ghostty = [record for record in here if record['term'] == 'ghostty' and sys.platform == 'darwin']
+    others = [record for record in here if record not in ghostty]
+    opened = True
+    if ghostty:
+        waiting = waiting_terminals()
+        still = [record for record in ghostty if (record['place'] or {}).get('terminal') in waiting]
+        new = [record for record in ghostty if record not in still]
+        done = subprocess.run(['osascript', '-e', script(windows_of(new), args.cca, env, args.go_on, still)], capture_output=True, text=True)
+        opened = done.returncode == 0
+        if opened:
+            for record in ghostty:
+                kept = {key: value for key, value in record.items() if key not in ('closed', 'place', 'working')}
+                write_json(args.root / 'open' / f'{record["sessionId"]}.json', {**kept, 'reopenedAt': time.time() * 1000})
+        else:
+            print(f'cca: Ghostty could not open the tabs: {done.stderr.strip()}', file=sys.stderr)
+            others = here
+    if others:
+        print('Run each of these in a tab of its own:')
+        for record in others:
+            print(f'  cd {shlex.quote(record["cwd"])} && {command(record, args.cca, args.go_on)}')
+    return opened and not gone
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='cca reopen', add_help=False)
+    parser.add_argument('--root', type=pathlib.Path, required=True)
+    parser.add_argument('--shared', type=pathlib.Path, required=True)
+    parser.add_argument('--cca', required=True)
+    parser.add_argument('--continue', dest='go_on', action='store_true')
+    parser.add_argument('which', nargs='*')
+    args = parser.parse_args()
+    which = args.which[0] if args.which else '1'
+    if len(args.which) > 1 or not (which in ('list', 'all') or which.isdigit()):
+        sys.exit('usage: cca reopen [--continue] [list | all | <number from the list>]')
+    now = time.time()
+    sets = closed_sets(args.root, args.shared, now, boot_seconds(), processes())
+    if not sets:
+        print('Nothing to reopen: every terminal session on record still runs, is opening now, or was left with /exit.')
+        return
+    if which == 'list':
+        for number, closed in enumerate(sets[:LISTED], 1):
+            print('\n'.join([f'{number}. {headline(closed, now)}', *describe(args.root, closed)]))
+        if len(sets) > LISTED:
+            print(f'and {len(sets) - LISTED} older')
+        print('\ncca reopen opens 1, cca reopen <number> another, cca reopen all every one of the last day.')
+        return
+    if which != 'all' and not 1 <= int(which) <= len(sets):
+        sys.exit(f'cca: there is no {which}; cca reopen list shows {plural(len(sets), "set")}')
+    if which == 'all':
+        chosen = [closed for closed in sets[::-1] if now - closed[0]['closed'] <= ALL_SECONDS]
+        if not chosen:
+            print('Nothing was closed in the last day; cca reopen list shows what was closed before.')
+            return
+    else:
+        chosen = [sets[int(which) - 1]]
+    # A tab's shell starts with Ghostty's environment, not this one's.
+    home = pathlib.Path.home() / '.claude-shared'
+    env = [] if (args.shared, args.root) == (home, home / 'accounts') else [f'CCA_SHARED={args.shared}', f'CCA_ROOT={args.root}']
+    complete = True
+    for closed in chosen:
+        print('\n'.join([f'Reopening {headline(closed, now)}:', *describe(args.root, closed)]), flush=True)
+        complete = reopen(closed, args, env) and complete
+    if not args.go_on and any(record['working'] for closed in chosen for record in closed):
+        print('The ones cut off mid-turn wait for you: tell them to go on, or use cca reopen --continue next time.')
+    if not complete:
+        sys.exit(1)
+
+
+if __name__ == '__main__':
+    main()

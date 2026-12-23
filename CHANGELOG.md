@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.0 (2026-12-24)
+
+- `cca reopen` brings back the terminal sessions whose windows were closed, or that a restart or a crash ended. In Ghostty on macOS it rebuilds the windows: each session in its own tab, in the order they were in, in its project's folder, under the name you gave the tab, with its model, effort and permission mode. Reopening a dozen sessions meant a dozen `claude --resume` lists, each to be searched for the right conversation. The plugin now keeps a record of every conversation on a terminal's screen (`accounts/open/`) and asks Ghostty where its tabs are. A session you leave with `/exit`, ctrl+c or `/account close` is not brought back. `cca reopen list` shows what was closed and when, `cca reopen <number>` and `cca reopen all` open other sets, and `--continue` tells the sessions cut off in the middle of a turn to go on. In another terminal it prints the command for each session.
+
 ## 0.47.4 (2026-12-22)
 
 - A switch no longer waits for a background shell that only follows a cca job. Every background Bash call has been a cca job since 0.42.0, so a move, the balancer's included, waited for each job's whole run: a session following long test runs stayed queued on an account it was spending while the switch never came. The switch now keeps the job running, stops its follower, and tells the reopened conversation to run `cca job attach <id>`. A job that cannot be kept holds the switch as before. `/account` says how many jobs it keeps.

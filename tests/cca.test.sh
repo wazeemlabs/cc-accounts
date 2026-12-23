@@ -583,6 +583,18 @@ check "a VS Code session start drops them too" "" "$(ls "$CCA_ROOT/background")"
 
 check "help prints the usage block" "cca: run Claude Code on several accounts and move a conversation between them." "$("$CCA" help | head -1)"
 check "help ends at the end of the comment block" "stops it)." "$("$CCA" help | tail -1)"
+setup
+mkdir -p "$CCA_ROOT/open" "$HOME/.claude-shared/projects/-work" "$HOME/work"
+echo '{}' > "$HOME/.claude-shared/projects/-work/$ID.jsonl"
+printf '{"sessionId":"%s","pid":999999,"started":"Wed Dec 23 18:51:36 2026","tty":"ttys001","cwd":"%s","term":"iTerm.app","name":"Case reader","mode":"plan","at":1}' \
+  "$ID" "$HOME/work" > "$CCA_ROOT/open/$ID.json"
+check "reopen names a session whose terminal closed, and the command that brings it back" \
+  "cd $HOME/work && $(cd "$(dirname "$CCA")" && pwd -P)/cca run --resume $ID --permission-mode plan" "$("$CCA" reopen | sed -n 's/^  cd/cd/p')"
+check "reopen is a command, so no account takes its name" "cca: 'reopen' is a cca command" "$("$CCA" add reopen 2>&1)"
+"$CCA" reopen nonsense 2>/dev/null
+check "reopen refuses a word it does not know" "1" "$?"
+check "reopen by itself starts no session" "" "$(cat "$LOG")"
+
 check "version prints the release" "cca $(cat "$(dirname "$CCA")/../VERSION")" "$("$CCA" version)"
 
 setup

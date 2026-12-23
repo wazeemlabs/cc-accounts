@@ -74,6 +74,12 @@ export function forgetHandover($: EngineInterface, handover: Handover): void {
   $.ui.log(`conversation ${id} was given to this account; run /resume ${id} to open it.`)
 }
 
+// The session went idle (register.ts's session.state hook): a conversation
+// waiting to be loaded again is.
+export async function idleForHandover($: EngineInterface, handover: Handover): Promise<void> {
+  if (handover.id !== undefined) await $.clock.after(0, () => reloadIfIdle($, handover))
+}
+
 export function newHandover(): Handover {
   return { id: undefined }
 }
@@ -98,10 +104,5 @@ export function registerOwn(on: On, handover: Handover): void {
     if (next.called) return next(e)
     $.ui.log(`could not give conversation ${e.id} to this account (${describeError(next.error)}); Claude Code may ask to change login or copy it.`)
     return next(e)
-  })
-  on('session.state', async ($, e, next) => {
-    const result = await next(e)
-    if (e.status === 'idle' && handover.id !== undefined) await $.clock.after(0, () => reloadIfIdle($, handover))
-    return result
   })
 }

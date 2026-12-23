@@ -190,7 +190,11 @@ export async function pruneInboxes($: EngineInterface, root: string): Promise<vo
 
 // The inbox's writes, one at a time, so two deliveries never drop each
 // other; `kept` numbers the messages this process kept.
-type Queue = { writing: Promise<void>; kept: number }
+export type Queue = { writing: Promise<void>; kept: number }
+
+export function newQueue(): Queue {
+  return { writing: Promise.resolve(), kept: 0 }
+}
 
 function inTurn(queue: Queue, work: () => Promise<void>): Promise<void> {
   queue.writing = queue.writing.then(work, work)
@@ -222,11 +226,26 @@ async function keep($: EngineInterface, queue: Queue, text: string): Promise<{ r
   return { root: ctx.root, sessionId, id }
 }
 
-export function registerInbox(on: On): void {
-  // One write at a time per file, so two deliveries never drop each other.
-  const queue: Queue = { writing: Promise.resolve(), kept: 0 }
-  const serially = (work: () => Promise<void>) => inTurn(queue, work)
+// A conversation that ends with no move or restart (those took what was
+// unread for their follow-up): its inbox goes with it. Called at the
+// session's end (register.ts); never rejects.
+export async function endInbox($: EngineInterface, queue: Queue): Promise<void> {
+  try {
+    const ctx = await context($)
+    if (ctx === undefined) return
+    const file = inboxFile(ctx.root, await $.session.id())
+    await inTurn(queue, async () => {
+      const removed = await run($, ['rm', '-f', file])
+      if (removed.exitCode !== 0) throw new Error(removed.stderr.trim())
+    })
+  } catch (error) {
+    $.ui.log(`could not remove this conversation's message inbox (${describeError(error)}).`, { to: 'debug' })
+  }
+}
 
+// Registers the inbox on `queue`, which register.ts also passes to endInbox.
+export function registerInbox(on: On, queue: Queue): void {
+  const serially = (work: () => Promise<void>) => inTurn(queue, work)
 
   // Kept before it is queued, so a process that ends at once still has it on
   // disk; taken back off if a hook consumed it.
@@ -245,25 +264,6 @@ export function registerInbox(on: On): void {
       await serially(() => dropKept($, root, sessionId, id)).catch((error: unknown) => {
         $.ui.log(`could not drop a consumed message from the inbox (${describeError(error)}).`, { to: 'debug' })
       })
-    }
-    return result
-  })
-
-  // A conversation that ends with no move or restart (those took what was
-  // unread for their follow-up): its inbox goes with it.
-  on('session.end', async ($, e, next) => {
-    const result = await next(e)
-    try {
-      const ctx = await context($)
-      if (ctx !== undefined) {
-        const file = inboxFile(ctx.root, await $.session.id())
-        await serially(async () => {
-          const removed = await run($, ['rm', '-f', file])
-          if (removed.exitCode !== 0) throw new Error(removed.stderr.trim())
-        })
-      }
-    } catch (error) {
-      $.ui.log(`could not remove this conversation's message inbox (${describeError(error)}).`, { to: 'debug' })
     }
     return result
   })

@@ -13,6 +13,7 @@ bin/cca               the command, in bash (it must run on macOS's bash 3.2)
 libexec/cca-keep-args which options a switch keeps, read from claude --help
 libexec/cca-sync      the shared MCP file, and trust and per-project MCP sync
 libexec/cca-setup     init and uninstall's edits to rc, settings and editor files
+libexec/cca-reopen    reopens the terminal sessions whose windows were closed
 plugin/               the /account Claude Code plugin (TypeScript)
 tests/                shell and Python tests; plugin/tests holds the plugin's
 docs/how-it-works.md  what cca does and which Claude Code behavior it relies on

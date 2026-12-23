@@ -24,5 +24,5 @@ test-plugin:
 
 lint:
 	shellcheck -x bin/cca libexec/cca-manage.sh libexec/cca-token.sh install.sh tests/*.sh
-	python3 -m py_compile libexec/cca-setup libexec/cca-sync libexec/cca-keep-args libexec/cca-stream libexec/cca-stream-lines libexec/cca-spend libexec/cca-usage plugin/hooks/record-tasks.py plugin/hooks/prune.py plugin/hooks/prune_tails.py plugin/hooks/transcript_rows.py plugin/hooks/own.py plugin/hooks/footprint.py
+	python3 -m py_compile libexec/cca-setup libexec/cca-sync libexec/cca-keep-args libexec/cca-stream libexec/cca-stream-lines libexec/cca-spend libexec/cca-usage libexec/cca-reopen plugin/hooks/record-tasks.py plugin/hooks/prune.py plugin/hooks/prune_tails.py plugin/hooks/transcript_rows.py plugin/hooks/own.py plugin/hooks/footprint.py plugin/hooks/open_sessions.py
 	perl -c libexec/cca-job

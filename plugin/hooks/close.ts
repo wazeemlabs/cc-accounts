@@ -4,6 +4,7 @@
 // /exit). The conversation stays and reopens later.
 import type { EngineInterface } from 'claude-code'
 import { describeError, run, type Context } from './context'
+import { forgetOpen } from './open'
 import { gatherSessions, memoryText, span, LONG_IDLE_MS, type SessionRow } from './sessions'
 import { endProcess } from './switching'
 
@@ -47,9 +48,11 @@ async function leftBehind($: EngineInterface, pids: readonly number[]): Promise<
 
 // Ends one session's process, then the helpers it left behind. undefined when
 // it ended; else why it still runs.
-async function close($: EngineInterface, row: SessionRow): Promise<string | undefined> {
+async function close($: EngineInterface, root: string, row: SessionRow): Promise<string | undefined> {
   const failure = await endProcess($, String(row.pid), async () => {})
   if (failure !== undefined) return failure
+  // Closed on purpose: `cca reopen` leaves it closed.
+  await forgetOpen($, root, row.sessionId)
   for (const pid of await leftBehind($, row.helperPids)) {
     // Gone by itself meanwhile is as good.
     await run($, ['kill', '-TERM', String(pid)])
@@ -60,10 +63,10 @@ async function close($: EngineInterface, row: SessionRow): Promise<string | unde
 // Closes `rows` side by side and logs what came of each: it runs from a
 // timer, after the command has answered, since ending a process takes
 // seconds.
-export async function closeAll($: EngineInterface, rows: readonly SessionRow[]): Promise<void> {
+export async function closeAll($: EngineInterface, root: string, rows: readonly SessionRow[]): Promise<void> {
   const results = await Promise.all(rows.map(async row => {
     try {
-      return await close($, row)
+      return await close($, root, row)
     } catch (error) {
       return describeError(error)
     }
@@ -99,7 +102,7 @@ export async function closeCommand($: EngineInterface, ctx: Context, target: str
     }
     chosen = [row]
   }
-  await $.clock.after(0, () => closeAll($, chosen))
+  await $.clock.after(0, () => closeAll($, ctx.root, chosen))
   const held = chosen.reduce((sum, row) => sum + row.ownKb + row.helperKb, 0)
   const list = chosen.map(row => `${label(row)} (${row.idleMs === undefined ? 'working' : `idle ${span(row.idleMs)}`})`).join(', ')
   return `Closing ${list}, holding ${memoryText(held)}. Each conversation stays and reopens from the app's or the editor's list, ` +

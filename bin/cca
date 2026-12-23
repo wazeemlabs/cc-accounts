@@ -21,6 +21,11 @@
 #                              used while it has room, else where new sessions
 #                              start (what `claude` runs after init)
 #   cca which [claude args]    the account `cca run` would pick, starting nothing
+#   cca reopen [--continue] [list | all | <number>]
+#                              reopen the terminal sessions whose windows were
+#                              closed, or that a restart ended, each in the
+#                              window and tab it was in (Ghostty on macOS);
+#                              --continue tells those cut off mid-turn to go on
 #   cca uninstall              undo init's shell, settings and VS Code changes
 #   cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>
 #                              count one call a client outside Claude Code made
@@ -62,7 +67,7 @@ MCP_START="$SHARED/mcp-start"
 # config dir. The folders among them are made in ~/.claude when missing.
 DEFAULT_SHARE=(settings.json CLAUDE.md agents commands keybindings.json rules output-styles themes workflows loop.md)
 SHARE_DIRS=" agents commands rules output-styles themes workflows "
-RESERVED=" init add use remove token run uninstall version help default usage priority now spend which "
+RESERVED=" init add use remove token run uninstall version help default usage priority now spend which reopen "
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # The plugin rewrites a conversation's record each time it starts, so a record
 # this old belongs to a conversation nobody has opened since; it then opens on
@@ -421,8 +426,9 @@ launch() {
   # by-session: each conversation's account. artifacts: what it published.
   # models: the model and effort it last ran on. parked: a session refused
   # for its budget, kept until it runs again (plugin/hooks/parking.ts).
+  # open: a session on screen, or closed with its window (plugin/hooks/open.ts).
   local kept
-  for kept in by-session artifacts models parked; do
+  for kept in by-session artifacts models parked open; do
     if [[ -d "$ROOT/$kept" ]]; then
       find "$ROOT/$kept" -type f -mtime +"$RECORD_DAYS" -delete
     fi
@@ -565,6 +571,10 @@ case "${1:-}" in
   which)
     shift
     if [[ -n "${1:-}" && -n "$(dir_of "$1")" ]]; then echo "$1"; else choose "$@"; fi
+    ;;
+  reopen)
+    shift
+    exec python3 -I "$LIBEXEC/cca-reopen" --root "$ROOT" --shared "$SHARED" --cca "$HERE/bin/cca" "$@"
     ;;
   spend)
     shift

@@ -42,6 +42,7 @@ Done. Keep using `claude` as before.
 | See your accounts | Type `/account`, or run `cca` in a terminal |
 | Start Claude Code on a given account | `cca personal` |
 | Choose the account new sessions start on when no week resets sooner | `cca use personal` |
+| Bring back every session after closing your terminal windows or restarting | `cca reopen` |
 
 In a terminal, `/account` closes the session and reopens the same conversation on the other account, with the options you started it with. In VS Code, the conversation reopens in the same tab at once and stays connected. The status line names the account it runs on. The extension reads the account and plan it shows, the models and Remote Control only from the process it started itself, so until you reopen the tab those still show the account the tab was opened on.
 
@@ -56,6 +57,20 @@ A conversation you reopen starts the same way. A model picked in a session lasts
 - Scheduled wakeups (`/loop`, ScheduleWakeup, CronCreate) are not waited for. Claude Code restores them when the conversation reopens on the other account.
 
 `claude --resume` opens a conversation on the account it last ran on, unless that account is spent (its last reading has a window at 100%); then it opens where new sessions start.
+
+### Bringing back closed windows
+
+`cca reopen` opens again the terminal sessions you did not leave yourself: their window or tab was closed, the terminal quit, or the machine restarted or crashed. In Ghostty on macOS (1.4 or newer, where it answers AppleScript) it rebuilds the windows as they were: the same tabs in the same order, each in its project's folder, under the name you gave the tab, on the conversation, model, effort and permission mode it had. Splits come back as splits to the right.
+
+- Windows closed within two minutes of each other count as one set, and so does everything a restart ended. `cca reopen` opens the last set.
+- `cca reopen list` shows the sets, with the sessions in each. `cca reopen 2` opens the second, and `cca reopen all` every set of the last day.
+- A session closed in the middle of a turn is marked in the list and waits for you. `cca reopen --continue` tells those sessions to go on.
+- A session you left with `/exit` or ctrl+c, or closed with `/account close`, stays closed. So does one that already runs again somewhere.
+- A tab that is still there with an empty shell, as Ghostty leaves them when it restores its windows after a restart, is used instead of a new one.
+- In another terminal, or on Linux, it prints the command that reopens each session.
+- Options you gave on the command line, such as `--add-dir`, do not come back.
+
+VS Code and the Claude desktop app bring back their own sessions.
 
 ## Staying under the usage limits
 
@@ -218,6 +233,7 @@ Your accounts and conversations stay where they are.
 | `cca token <name>` | Run `<name>` on a long-lived token: run `claude setup-token` signed in to that account, then paste the token here (it is not shown). For unattended work, since a `/login` ends after a while and such a session can only make model requests. `cca token <name> --remove` goes back to `/login`. |
 | `cca init <name>` | Set up, naming the account you are signed in to now. The installer runs this. |
 | `cca uninstall` | Undo setup's changes to your shell, settings and editors. |
+| `cca reopen [--continue] [list \| all \| <number>]` | Reopen the terminal sessions whose windows were closed or that a restart ended, each in the window and tab it was in (Ghostty on macOS). |
 | `cca job run '<command>'` | Run work outside the Claude Code process, so a restart after compaction or a move to another account does not end it; every background Bash call already runs this way. `cca job attach <id>` follows it again, `cca job stop <id>` stops it, `cca job list` lists the jobs. |
 | `cca version`, `cca help` | |
 | `/account` | In Claude Code: list the accounts with their last usage readings. |

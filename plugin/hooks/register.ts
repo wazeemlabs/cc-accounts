@@ -10,8 +10,9 @@ import { projectName } from './priorities'
 import { forgetRefused, noteRefused, PARKED_ALLOWED, parkedFile, parkedNow, WAKE_MS, wakeParked } from './parking'
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
-import { pruneInboxes, registerInbox } from './inbox'
-import { forgetHandover, newHandover, registerOwn } from './own'
+import { endInbox, newQueue, pruneInboxes, registerInbox } from './inbox'
+import { endOpen, followOpen, newOpen, noteOpen } from './open'
+import { forgetHandover, idleForHandover, newHandover, registerOwn } from './own'
 import { registerRoles, startRoles } from './roles'
 import { checkFork } from './forks'
 import { registerPane } from './pane'
@@ -97,10 +98,13 @@ export const register: Register = on => {
   registerPane(on, state)
   registerImages(on)
   registerWrap(on)
-  registerInbox(on)
+  const inbox = newQueue()
+  registerInbox(on, inbox)
   const handover = newHandover()
   registerOwn(on, handover)
   registerRoles(on)
+  // The conversation on screen, on record for `cca reopen` (open.ts).
+  const open = newOpen()
   const parked: Parked = { project: undefined, refused: false, timer: undefined }
   // Whether the prune a main-loop turn's end started for this conversation
   // still runs: it can wait on the machine's lock, and turns ending meanwhile
@@ -131,6 +135,7 @@ export const register: Register = on => {
     // A probe of an account's limits keeps no conversation: nothing to
     // record, and no prune to start for one request (probe.ts).
     const probing = (await $.env.get('CCA_PROBE')) === '1'
+    if (!probing) await noteOpen($, state, open)
     if (ctx?.current !== undefined && !probing) {
       if (state.pending !== undefined) {
         $.ui.status(`account ${ctx.current.name}, moving to ${state.pending.target}`)
@@ -260,6 +265,7 @@ export const register: Register = on => {
       refresh.due = true
     }
     await save($, state)
+    await noteOpen($, state, open)
     watchForRoom($, state, waiting)
     if (state.pending !== undefined) await $.clock.after(0, () => carryOut($, state))
     else {
@@ -275,6 +281,24 @@ export const register: Register = on => {
   }).catch(async ($, e, next) => {
     $.ui.log(`could not finish this turn's checks (${describeError(next.error)}).`)
     return next(e)
+  })
+
+  // The engine takes one hook per event from a plugin, so each feature's part
+  // of these two is called from here.
+  on('session.state', async ($, e, next) => {
+    const result = await next(e)
+    if (e.status === 'idle') await idleForHandover($, handover)
+    await followOpen($, state, open)
+    return result
+  })
+
+  // First what the next process reads, then the engine's own end: the whole
+  // chain shares one short bound.
+  on('session.end', async ($, e, next) => {
+    await endOpen($, open, e.sessionId, e.reason)
+    const result = await next(e)
+    await endInbox($, inbox)
+    return result
   })
 
   // The account's rate-limit windows moved: every session can now see them.

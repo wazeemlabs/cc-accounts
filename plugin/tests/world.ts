@@ -22,6 +22,7 @@ export const SELF = '500'
 // Where Claude Code writes a background shell's output for this session.
 export const TASKS = '/tmp/claude/project/session/tasks'
 export const PARENT = '400'
+export const STARTED = { tty: 'ttys003', started: 'Wed Dec 23 18:51:36 2026' }
 export const TERMINAL = { CLAUDE_ACCOUNT: '1', CCA_MODE: 'terminal', CCA_PID: PARENT, CLAUDE_ACCOUNT_SWITCH_FILE: SWITCH }
 export const STREAM = { CLAUDE_ACCOUNT: '1', CCA_MODE: 'stream', CCA_PID: SELF }
 // VS Code under cca-stream (pid 123), which reopens the conversation from the switch file.
@@ -128,7 +129,9 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     now?.()
     return { value: { isSet: true, version: 1 } }
   })
-  on('session.id', async () => ({ value: SESSION }))
+  // The conversation on screen, until a test puts another there.
+  const screen = { session: SESSION }
+  on('session.id', async () => ({ value: screen.session }))
   // The model the session runs on, as $.session.model() answers; a thrown
   // error when `model.fails`.
   const model: { value: unknown; fails: boolean } = { value: 'claude-opus-5-5', fails: false }
@@ -316,6 +319,14 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       if (!owns.foreign.delete(session)) return done(0, '')
       return { value: { exitCode: 0, stdout: `${session}.jsonl: now owned by account x\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    // When this process started and its terminal, and Ghostty asked for its tabs (open.ts).
+    if (e.argv[0] === 'env' && e.argv[3] === 'ps') {
+      return { value: { exitCode: 0, stdout: `${STARTED.tty}  ${STARTED.started}    \n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (e.argv[0] === 'python3' && (e.argv[2] ?? '').endsWith('/open_sessions.py')) {
+      ran.push('open_sessions.py')
+      return done(0)
+    }
     if (e.argv[0] === 'env' && e.argv[1] === 'CCA_PROBE=1' && (e.argv[2] ?? '').endsWith('/bin/cca')) {
       // A probe of an account (probe.ts): the run saves the reading its
       // reply carried, here what a test said the account answers.
@@ -452,7 +463,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft, mtimes, cpu, tools, owns, activity,
+    store, draft, mtimes, cpu, tools, owns, activity, screen,
   }
 }
 
