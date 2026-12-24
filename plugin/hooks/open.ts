@@ -31,8 +31,11 @@ export type OpenRecord = {
   name: string
   mode: string | undefined
   // Whether a turn was running: one still marked when the process is gone was
-  // cut off. A turn the person stopped with Esc ends, and clears it.
+  // cut off, and stays so in the next process until a turn runs there. A turn
+  // the person stopped with Esc ends, and clears it.
   working: boolean
+  // The cca it runs under, which starts it again for a move or a restart.
+  cca: number
   at: number
   closedAt?: number
 }
@@ -88,6 +91,13 @@ async function nameNow($: EngineInterface, shared: string, pid: number): Promise
   }
 }
 
+// Whether the conversation's last process, not this one, left a turn cut off.
+async function cutBefore($: EngineInterface, self: NonNullable<Open['self']>, file: string): Promise<boolean> {
+  if (!(await $.fs.exists(file))) return false
+  const last = JSON.parse(await $.fs.read(file)) as Partial<OpenRecord>
+  return last.working === true && !(last.pid === self.pid && last.started === self.started)
+}
+
 // Records the conversation on screen. Never rejects: a failure is said, and
 // costs only `cca reopen` this session.
 export async function noteOpen($: EngineInterface, state: SwitchState, open: Open): Promise<void> {
@@ -100,14 +110,14 @@ export async function noteOpen($: EngineInterface, state: SwitchState, open: Ope
     const self = open.self
     if (self === undefined) return
     const term = (await $.env.get('TERM_PROGRAM')) ?? ''
-    const record: OpenRecord = {
+    const record: Omit<OpenRecord, 'working'> = {
       sessionId,
       ...self,
       cwd: await $.session.root(),
       term,
       name: await nameNow($, ctx.shared, self.pid),
       mode: await modeNow($),
-      working: state.turns > 0,
+      cca: Number(await $.env.get('CCA_PID')),
       at: await $.clock.now(),
     }
     const file = openFile(ctx.root, sessionId)
@@ -115,7 +125,8 @@ export async function noteOpen($: EngineInterface, state: SwitchState, open: Ope
       // Left while this was being read: it stays off the list.
       if (open.left === sessionId) return
       await run($, ['mkdir', '-p', `${ctx.root}/open`])
-      await writeAtomic($, file, `${JSON.stringify(record)}\n`)
+      const working = state.turn || (await cutBefore($, self, file))
+      await writeAtomic($, file, `${JSON.stringify({ ...record, working })}\n`)
     })
     // One tab shows one conversation: the one before leaves the list, whether
     // or not its end was heard.
@@ -124,7 +135,7 @@ export async function noteOpen($: EngineInterface, state: SwitchState, open: Ope
     if (before && before !== sessionId) await forgetOwn($, open, ctx.root, before)
     // Not waited for: Ghostty takes a third of a second to answer. A turn's
     // start moves no tab, and its end asks again.
-    if (term === 'ghostty' && !record.working) void notePlaces($, ctx.root)
+    if (term === 'ghostty' && !state.turn) void notePlaces($, ctx.root)
   } catch (error) {
     $.ui.log(`could not record this session as open (${describeError(error)}); cca reopen will not know it.`, { to: 'debug' })
   }

@@ -2,6 +2,17 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.2 (2026-12-24)
+
+- An update of the plugin no longer leaves an idle session believing a turn runs. A reload waits for the turn to end and starts 20 ms after it, before the last load had saved the end, so the new load counted a turn that never ended. That session then held every queued `/account` move and every restart after compaction for good, did not go on by itself when its account had room again, and was listed by `cca reopen` as cut off mid-turn. The plugin now keeps whether a turn runs, not a count, saves its end first, and takes Claude Code's word that a session is idle. Sessions already stuck come right with this update.
+- `cca reopen` puts a closed tab back into its window when that window is still open. It opened a new window for it.
+- A machine shut down at night and started in the morning gives one set. Sessions that could say they closed and those that could not were hours apart, in two.
+- A session cca is starting again at that moment, for a move or after a compaction, is not taken for a closed one, which would have opened its conversation twice. Nor is one whose reopened tab takes more than two minutes to start.
+- `cca reopen all` types into a tab once, though sessions of two sets ran in it.
+- When Ghostty stops halfway, only the sessions it did not open are printed as commands and stay on the list.
+- A session cut off mid-turn, reopened and closed again before it went on is still marked.
+- A session that crashed is dated by when it was found gone, so it no longer joins a window closed hours later.
+
 ## 0.48.1 (2026-12-24)
 
 - `cca reopen` never types into a tab that runs another session. It reuses a tab that is still there with an empty shell, and told a shell by its program's name. cca is itself a bash script, so a tab where one session crashed and another was started since looked empty, and the command would have gone into the running conversation. A shell now counts only with no script and no command to run, a tab two closed sessions ran in is used once, and a half-typed line at the prompt is cleared first.

@@ -66,7 +66,7 @@ A conversation you reopen starts the same way. A model picked in a session lasts
 - `cca reopen list` shows the sets, with the sessions in each. `cca reopen 2` opens the second, and `cca reopen all` every set of the last day.
 - A session closed in the middle of a turn, or while it waited for background work, is marked in the list and waits for you. `cca reopen --continue` tells those sessions to go on. Closing a window can stop the work its sessions ran in the background, `cca job` work included.
 - A session you left with `/exit` or ctrl+c, or closed with `/account close`, stays closed. So does one that already runs again somewhere.
-- A tab that is still there with an empty shell, as Ghostty leaves them when it restores its windows after a restart, is used instead of a new one.
+- A tab that is still there with an empty shell, as Ghostty leaves them when it restores its windows after a restart, is used instead of a new one, and a closed tab goes back into its window when that is still open.
 - In another terminal, or on Linux, it prints the command that reopens each session.
 - Options you gave on the command line, such as `--add-dir`, do not come back.
 

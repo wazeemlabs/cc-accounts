@@ -152,7 +152,8 @@ def parse_layout(text):
 def placed(open_records, held, layout, running, now):
     """The places to save: a running conversation's tab as Ghostty has it now,
     any other's as it was, and none for one off the list. `seen` is when the
-    session was last known to be on screen, in seconds."""
+    session was last known to be on screen and `gone` when it was first found
+    not to be, with no word of its closing, in seconds."""
     result = {}
     for session, record in open_records.items():
         on_screen = 'closedAt' not in record and runs(running, record['pid'], record['started'])
@@ -160,7 +161,7 @@ def placed(open_records, held, layout, running, now):
         if place is not None:
             result[session] = {**place, 'seen': now}
         elif session in held:
-            result[session] = held[session]
+            result[session] = held[session] if on_screen or 'closedAt' in record else {'gone': now, **held[session]}
     return result
 
 

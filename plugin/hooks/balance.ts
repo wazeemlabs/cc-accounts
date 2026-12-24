@@ -290,7 +290,7 @@ export function resumeText(account: string, window: string): string {
 // with it, and made once one has room.
 export async function recheck($: EngineInterface, state: SwitchState): Promise<void> {
   const stop = state.waiting
-  if (stop === undefined || state.pending !== undefined || state.ending || state.turns > 0) return
+  if (stop === undefined || state.pending !== undefined || state.ending || state.turn) return
   const ctx = await context($)
   if (ctx?.current === undefined) return
   const from = ctx.current.name

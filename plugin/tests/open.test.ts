@@ -22,7 +22,7 @@ describe('a session in a terminal', () => {
     w.state.set('engine.mode', 'auto')
     await $.session.start(START)
     expect(record(w)).toEqual({
-      sessionId: SESSION, pid: Number(SELF), ...STARTED, cwd: '/work', term: 'ghostty', name: 'Case reader', mode: 'auto', working: false, at: w.clock.now(),
+      sessionId: SESSION, pid: Number(SELF), ...STARTED, cwd: '/work', term: 'ghostty', name: 'Case reader', mode: 'auto', working: false, cca: Number(TERMINAL.CCA_PID), at: w.clock.now(),
     })
   })
 
@@ -61,6 +61,25 @@ describe('a session in a terminal', () => {
     await $.session.end(end('other'))
     expect(record(w)?.working).toBe(true)
     expect(record(w)?.closedAt).toBe(w.clock.now())
+  })
+
+  test('reopened and closed again before a turn is still the one that was cut off', async ($, on) => {
+    const w = world(on, GHOSTTY)
+    w.files.set(FILE, JSON.stringify({ sessionId: SESSION, pid: 999, started: STARTED.started, working: true, closedAt: 1 }))
+    await $.session.start(START)
+    expect(record(w)).toMatchObject({ pid: Number(SELF), working: true })
+    expect(record(w)?.closedAt).toBeUndefined()
+    expect(w.ran).toContain('open_sessions.py')
+    await turn($, w, [])
+    expect(record(w)?.working).toBe(false)
+  })
+
+  test('is not marked working by a reload that starts as its turn ends', async ($, on) => {
+    const w = world(on, GHOSTTY)
+    w.files.set(FILE, JSON.stringify({ sessionId: SESSION, pid: Number(SELF), ...STARTED, working: true }))
+    w.state.set('cc-accounts.switching', { pending: null, tasks: [], turn: true, answered: null, stranded: null, strandedNote: null })
+    await $.session.start(START)
+    expect(record(w)?.working).toBe(false)
   })
 
   for (const reason of ['prompt_input_exit', 'logout', 'clear', 'resume'] as const) {

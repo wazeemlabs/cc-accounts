@@ -181,7 +181,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       forgetHandover($, handover)
-      state.turns += 1
+      state.turn = true
       // A person, a wake or the resume started it: it waits for room no longer.
       state.waiting = undefined
       watchForRoom($, state, waiting)
@@ -198,13 +198,18 @@ export const register: Register = on => {
     }
     return next(e)
   }).catch(async ($, e, next) => {
-    // The turn is still counted once it was; only its mark is missing, so a
+    // The turn is still known to run; only its mark is missing, so a
     // turn that ends without a Stop hook keeps the work listed before it.
     $.ui.log(`could not mark this turn's start (${describeError(next.error)}).`)
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
+    // Saved at once: a reload that waited for this turn starts beside this hook.
+    if (e.agentId === undefined) {
+      state.turn = false
+      await save($, state)
+    }
     const result = await next(e)
     // A subagent's turns cost the account too, and count against the budget.
     if (e.agentId !== undefined) {
@@ -215,7 +220,6 @@ export const register: Register = on => {
       }
       return result
     }
-    state.turns = Math.max(0, state.turns - 1)
     if (e.usage?.model !== undefined) state.answered = e.usage.model
     // A turn that ends while the process is being ended was cut short by the switch.
     if (state.ending) state.cutTurn = true
@@ -287,6 +291,8 @@ export const register: Register = on => {
   // The engine takes one hook per event from a plugin, so each feature's part
   // of these two is called from here.
   on('session.state', async ($, e, next) => {
+    // Whatever this load heard of it, no turn runs in an idle session.
+    if (e.status === 'idle') state.turn = false
     const result = await next(e)
     if (e.status === 'idle') await idleForHandover($, handover)
     await followOpen($, state, open)

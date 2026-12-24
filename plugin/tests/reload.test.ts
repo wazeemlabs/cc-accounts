@@ -11,7 +11,7 @@ import { BY_SESSION, RECORD, SELF, SHELL, START, SUPERVISED, SWITCH, run, turn, 
 const SIGINT = ['kill', '-INT', SELF]
 
 const saved = (over: Partial<SavedSwitch> = {}): SavedSwitch => ({
-  pending: null, tasks: [], turns: 0, answered: null, stranded: null, strandedNote: null, ...over,
+  pending: null, tasks: [], turn: false, answered: null, stranded: null, strandedNote: null, ...over,
 })
 
 describe('what a reload keeps', () => {
@@ -48,6 +48,41 @@ describe('what a reload keeps', () => {
     expect(w.killed).toEqual([])
   })
 
+  test('a load that starts as the turn ends waits for no turn, whatever the last load had saved', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    w.state.set('cc-accounts.switching', saved({ turn: true }))
+    await $.session.start(START)
+    const { text } = await $.command.run(run('2'))
+    expect(text).toMatch(/^Switching to 2/)
+  })
+
+  test('a load while a turn runs waits for it, until the session is idle', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    w.state.set('cc-accounts.switching', saved({ turn: true }))
+    w.activity.status = 'busy'
+    await $.session.start(START)
+    expect((await $.command.run(run('2'))).text).toMatch(/^Switch to 2 queued: waiting for this turn/)
+    await $.session.state({ status: 'idle' } as never)
+    expect((await $.command.run(run('2'))).text).toMatch(/^Switching to 2/)
+  })
+
+  test('what a plugin that counted turns saved is kept, but for its count', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    const { turn: _turn, ...older } = saved({ tasks: [SHELL] })
+    w.state.set('cc-accounts.switching', { ...older, turns: 3 })
+    w.activity.status = 'busy'
+    await $.session.start(START)
+    const { text } = await $.command.run(run('2'))
+    expect(text).toMatch(/^Switch to 2 queued: waiting for 1 background task/)
+  })
+
+  test("a turn's end is saved before anything else is done about it", async ($, on) => {
+    const w = world(on, SUPERVISED)
+    await $.session.start(START)
+    await turn($, w, [])
+    expect(w.atTurnEnd).toEqual([false])
+  })
+
   test('a load in a process that already pruned at its start does not prune every transcript again', async ($, on) => {
     const w = world(on, SUPERVISED)
     w.state.set('cc-accounts.switching', saved())
@@ -78,7 +113,7 @@ describe('what a reload keeps', () => {
   test('a saved value of another shape is dropped, not trusted', () => {
     expect(parseSaved(saved())).toEqual(saved())
     expect(parseSaved(undefined)).toBe(undefined)
-    expect(parseSaved({ ...saved(), turns: -1 })).toBe(undefined)
+    expect(parseSaved({ ...saved(), turn: 1 })).toBe(undefined)
     expect(parseSaved({ ...saved(), tasks: [{ id: 'b1' }] })).toBe(undefined)
     expect(parseSaved({ ...saved(), pending: { target: 2, force: false } })).toBe(undefined)
     expect(parseSaved({ ...saved(), pending: { target: '2', force: false, stop: { other: 1 } } })).toBe(undefined)

@@ -4,7 +4,9 @@
 export type CcAccountsSwitching = {
   pending: CcAccountsPending | null
   tasks: CcAccountsTask[]
-  turns: number
+  // Whether a main-loop turn ran: absent in what a plugin before 0.48.2 saved
+  // (a count, which could stay up for good), read as no.
+  turn?: boolean
   answered: string | null
   stranded: string | null
   strandedNote: string | null

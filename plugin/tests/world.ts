@@ -245,7 +245,12 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   // The engine's compaction: the conversation as it ran over it.
   on('session.compact', async (_$, e) => ({ messages: e.messages }))
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }))
-  on('turn.complete', async (_$, e) => ({ text: e.answer }))
+  // Whether the plugin's saved state still held a turn as each one was settled.
+  const atTurnEnd: unknown[] = []
+  on('turn.complete', async (_$, e) => {
+    atTurnEnd.push((state.get('cc-accounts.switching') as { turn?: unknown } | undefined)?.turn)
+    return { text: e.answer }
+  })
   // The tools the plugin registered, by name.
   const tools = new Map<string, unknown>()
   on('tool.register', async (_$, e) => {
@@ -463,7 +468,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft, mtimes, cpu, tools, owns, activity, screen,
+    store, draft, mtimes, cpu, tools, owns, activity, atTurnEnd, screen,
   }
 }
 

@@ -158,7 +158,7 @@ describe('what a reload keeps of who asked for a queued move', () => {
   test("a balancer's queued move saved before a reload is still decided again after it", async ($, on) => {
     const w = world(on, SUPERVISED)
     w.state.set('cc-accounts.switching', {
-      pending: { target: '2', force: false, from: '1', by: 'balancer' }, tasks: [SHELL], turns: 0, answered: null, stranded: null, strandedNote: null,
+      pending: { target: '2', force: false, from: '1', by: 'balancer' }, tasks: [SHELL], turn: false, answered: null, stranded: null, strandedNote: null,
     })
     w.files.set(BY_SESSION, '2\n')
     await $.session.start(START)
@@ -171,7 +171,7 @@ describe('what a reload keeps of who asked for a queued move', () => {
   test('a queued move an older plugin saved, with no word of who asked, is kept as a person\'s', async ($, on) => {
     const w = world(on, SUPERVISED)
     w.state.set('cc-accounts.switching', {
-      pending: { target: '2', force: false, from: '1' }, tasks: [SHELL], turns: 0, answered: null, stranded: null, strandedNote: null,
+      pending: { target: '2', force: false, from: '1' }, tasks: [SHELL], turn: false, answered: null, stranded: null, strandedNote: null,
     })
     w.files.set(BY_SESSION, '2\n')
     await $.session.start(START)

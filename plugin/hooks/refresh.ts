@@ -151,7 +151,7 @@ export function registerRefresh(on: On, state: SwitchState, refresh: Refresh): v
     const result = await next(e)
     if (e.agentId === undefined && e.trigger !== 'precompute' && result.skip === undefined) {
       refresh.due = true
-      if (e.trigger !== 'auto' && state.turns === 0) await $.clock.after(0, () => refreshIfDue($, state, refresh))
+      if (e.trigger !== 'auto' && !state.turn) await $.clock.after(0, () => refreshIfDue($, state, refresh))
     }
     return result
   })

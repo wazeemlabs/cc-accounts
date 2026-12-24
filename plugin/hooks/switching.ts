@@ -59,7 +59,10 @@ export type SwitchState = {
   root: string | undefined
   // Whether a person is at the prompt (session.start): false for `-p` and the SDK.
   interactive: boolean
-  turns: number
+  // Whether a main-loop turn runs. Never a count: a turn's end that this load
+  // of the plugin did not hear would leave one up for good, and a move or a
+  // restart waiting for it for ever.
+  turn: boolean
   tasks: Map<string, Task>
   pending: Pending | undefined
   ending: boolean
@@ -84,7 +87,7 @@ export function newState(): SwitchState {
   return {
     root: undefined,
     interactive: false,
-    turns: 0,
+    turn: false,
     tasks: new Map(),
     pending: undefined,
     ending: false,
@@ -153,7 +156,7 @@ export async function waitingFor($: EngineInterface, state: SwitchState): Promis
   const busy = working(all)
   const jobs = await jobsOf($, busy)
   return {
-    turn: state.turns > 0,
+    turn: state.turn,
     tasks: busy.filter(task => !jobs.has(task.id)),
     watches: all.filter(isWatch),
     followers: busy.filter(task => jobs.has(task.id)),
@@ -289,7 +292,7 @@ async function runExit($: EngineInterface, state: SwitchState, pending: Pending,
   }
   let toldCut = false
   const failure = await endProcess($, exit.pid, async () => {
-    if (toldCut || pending.force || !(state.cutTurn || state.turns > 0)) return
+    if (toldCut || pending.force || !(state.cutTurn || state.turn)) return
     toldCut = true
     await ask(followUpText({ ...move, interrupted: true }))
   })

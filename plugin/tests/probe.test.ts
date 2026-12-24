@@ -236,7 +236,7 @@ describe('a session its account stopped, with nowhere to go, goes on by itself',
     const w = world(on, SUPERVISED)
     saved(w, '2', 10, 100)
     w.state.set('cc-accounts.switching', {
-      pending: null, tasks: [], turns: 0, answered: null, stranded: null, strandedNote: null, browser: false,
+      pending: null, tasks: [], turn: false, answered: null, stranded: null, strandedNote: null, browser: false,
       waiting: { window: 'five_hour' },
     })
     limits(w, 100)

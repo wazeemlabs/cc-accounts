@@ -27,7 +27,7 @@ export function snapshot(state: SwitchState): SavedSwitch {
   return {
     pending,
     tasks: [...state.tasks.values()],
-    turns: state.turns,
+    turn: state.turn,
     answered: state.answered ?? null,
     stranded: state.stranded ?? null,
     strandedNote: state.strandedNote ?? null,
@@ -55,7 +55,7 @@ export function parseSaved(value: unknown): SavedSwitch | undefined {
   const saved = value as Record<string, unknown>
   const optional = (field: unknown) => field === null || typeof field === 'string'
   if (!Array.isArray(saved.tasks) || !saved.tasks.every(isTask)) return undefined
-  if (typeof saved.turns !== 'number' || !Number.isInteger(saved.turns) || saved.turns < 0) return undefined
+  if (saved.turn !== undefined && typeof saved.turn !== 'boolean') return undefined
   if (!optional(saved.answered) || !optional(saved.stranded) || !optional(saved.strandedNote)) return undefined
   if (saved.browser !== undefined && typeof saved.browser !== 'boolean') return undefined
   if (saved.waiting !== undefined && saved.waiting !== null && !isStop(saved.waiting)) return undefined
@@ -90,7 +90,9 @@ export async function restore($: EngineInterface, state: SwitchState, exitNow: P
   const saved = parseSaved((await $.state.get(SWITCHING)).value)
   if (saved === undefined) return false
   state.tasks = new Map(saved.tasks.map(task => [task.id, task]))
-  state.turns = saved.turns
+  // A reload waits for the turn to end and can start before the last load has
+  // saved that it did (20 ms apart, 2026-12-24): the engine has the last word.
+  state.turn = saved.turn === true && (await $.session.info()).state?.status !== 'idle'
   state.answered = saved.answered ?? undefined
   state.stranded = saved.stranded ?? undefined
   state.strandedNote = saved.strandedNote ?? undefined
