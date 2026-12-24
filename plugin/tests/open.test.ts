@@ -1,7 +1,7 @@
 // The record of the conversations on screen, which `cca reopen` reads (open.ts).
 import { describe, expect, test } from 'claude-code/testing'
 import { openFile, parseSelf } from '../hooks/open'
-import { HOME, ROOT, SELF, SESSION, START, STARTED, STREAM, TERMINAL, run, turn, world } from './world'
+import { HOME, ROOT, SELF, SESSION, START, STARTED, STREAM, TERMINAL, endTurn, run, startTurn, turn, world } from './world'
 
 const FILE = openFile(ROOT, SESSION)
 const GHOSTTY = { ...TERMINAL, TERM_PROGRAM: 'ghostty' }
@@ -22,7 +22,7 @@ describe('a session in a terminal', () => {
     w.state.set('engine.mode', 'auto')
     await $.session.start(START)
     expect(record(w)).toEqual({
-      sessionId: SESSION, pid: Number(SELF), ...STARTED, cwd: '/work', term: 'ghostty', name: 'Case reader', mode: 'auto', at: w.clock.now(),
+      sessionId: SESSION, pid: Number(SELF), ...STARTED, cwd: '/work', term: 'ghostty', name: 'Case reader', mode: 'auto', working: false, at: w.clock.now(),
     })
   })
 
@@ -47,6 +47,20 @@ describe('a session in a terminal', () => {
     await $.session.start(START)
     expect(record(w)?.term).toBe('iTerm.app')
     expect(w.ran).not.toContain('open_sessions.py')
+  })
+
+  test('is marked working while a turn runs, and not once it ended, Esc included', async ($, on) => {
+    const w = world(on, GHOSTTY)
+    await $.session.start(START)
+    const first = await startTurn($)
+    expect(record(w)?.working).toBe(true)
+    // No Stop hook runs for a turn the person stopped.
+    await endTurn($, w, first)
+    expect(record(w)?.working).toBe(false)
+    await startTurn($)
+    await $.session.end(end('other'))
+    expect(record(w)?.working).toBe(true)
+    expect(record(w)?.closedAt).toBe(w.clock.now())
   })
 
   for (const reason of ['prompt_input_exit', 'logout', 'clear', 'resume'] as const) {

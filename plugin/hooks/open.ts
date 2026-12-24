@@ -3,7 +3,7 @@
 //
 // Each has a record, open/<conversation id>.json, for as long as it is on
 // screen: written as it starts or is picked with /resume and at each turn's
-// end, and removed when the person leaves it (/exit, ctrl+c, /clear, another
+// start and end, and removed when the person leaves it (/exit, ctrl+c, /clear, another
 // conversation). What ends a session from outside leaves the record: a closed
 // window reaches this process as `other`, which stamps the time, and a power
 // cut reaches it as nothing, which the dead pid tells. The exit status cannot
@@ -30,6 +30,9 @@ export type OpenRecord = {
   term: string
   name: string
   mode: string | undefined
+  // Whether a turn was running: one still marked when the process is gone was
+  // cut off. A turn the person stopped with Esc ends, and clears it.
+  working: boolean
   at: number
   closedAt?: number
 }
@@ -104,6 +107,7 @@ export async function noteOpen($: EngineInterface, state: SwitchState, open: Ope
       term,
       name: await nameNow($, ctx.shared, self.pid),
       mode: await modeNow($),
+      working: state.turns > 0,
       at: await $.clock.now(),
     }
     const file = openFile(ctx.root, sessionId)
@@ -118,8 +122,9 @@ export async function noteOpen($: EngineInterface, state: SwitchState, open: Ope
     const before = open.noted
     open.noted = sessionId
     if (before && before !== sessionId) await forgetOwn($, open, ctx.root, before)
-    // Not waited for: Ghostty takes a third of a second to answer.
-    if (term === 'ghostty') void notePlaces($, ctx.root)
+    // Not waited for: Ghostty takes a third of a second to answer. A turn's
+    // start moves no tab, and its end asks again.
+    if (term === 'ghostty' && !record.working) void notePlaces($, ctx.root)
   } catch (error) {
     $.ui.log(`could not record this session as open (${describeError(error)}); cca reopen will not know it.`, { to: 'debug' })
   }

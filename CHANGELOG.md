@@ -2,6 +2,13 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.1 (2026-12-24)
+
+- `cca reopen` never types into a tab that runs another session. It reuses a tab that is still there with an empty shell, and told a shell by its program's name. cca is itself a bash script, so a tab where one session crashed and another was started since looked empty, and the command would have gone into the running conversation. A shell now counts only with no script and no command to run, a tab two closed sessions ran in is used once, and a half-typed line at the prompt is cleared first.
+- A session stopped with Esc and closed later is no longer listed as cut off mid-turn, nor told to go on by `--continue`. The mark was the turn's missing Stop hook, which Esc skips too. The session's own record now says whether a turn was running.
+- A session that waited for background work when it was closed is listed as such, and `--continue` tells it to go on. Nothing else would have woken it.
+- A session killed before it could record its closing joins the closing it was part of. It was dated by its last turn, so one idle for hours landed in a set of its own.
+
 ## 0.48.0 (2026-12-24)
 
 - `cca reopen` brings back the terminal sessions whose windows were closed, or that a restart or a crash ended. In Ghostty on macOS it rebuilds the windows: each session in its own tab, in the order they were in, in its project's folder, under the name you gave the tab, with its model, effort and permission mode. Reopening a dozen sessions meant a dozen `claude --resume` lists, each to be searched for the right conversation. The plugin now keeps a record of every conversation on a terminal's screen (`accounts/open/`) and asks Ghostty where its tabs are. A session you leave with `/exit`, ctrl+c or `/account close` is not brought back. `cca reopen list` shows what was closed and when, `cca reopen <number>` and `cca reopen all` open other sets, and `--continue` tells the sessions cut off in the middle of a turn to go on. In another terminal it prints the command for each session.

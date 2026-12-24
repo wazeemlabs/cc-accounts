@@ -74,7 +74,7 @@ class World(unittest.TestCase):
 
         def osascript(argv, **_):
             if argv[0] == 'ps':
-                return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid} {name}\n' for pid, (_, name) in terminals.items()), '')
+                return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid:>5} {args}\n' for pid, (_, args) in terminals.items()), '')
             if argv[2] == reopen.TERMINALS:
                 return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid} {t}\n' for pid, (t, _) in (terminals or {}).items()), '')
             scripts.append(argv[2])
@@ -129,9 +129,16 @@ class Sets(World):
         self.assertEqual([sorted(closed) for closed in found], [[1, 2, 3], [4]])
 
     def test_a_crash_with_no_restart_counts_from_when_the_session_was_last_seen(self):
-        self.session(1, at=(NOW - 50) * 1000)
-        self.assertEqual(reopen.closed_seconds({'at': (NOW - 50) * 1000}, NOW - 100_000), NOW - 50)
-        self.assertEqual(reopen.closed_seconds({'at': (NOW - 50) * 1000}, None), NOW - 50)
+        record = {'at': (NOW - 5000) * 1000}
+        for boot in (NOW - 100_000, None):
+            self.assertEqual(reopen.closed_seconds(record, None, boot, []), NOW - 5000)
+            self.assertEqual(reopen.closed_seconds(record, {'seen': NOW - 50}, boot, [NOW - 60]), NOW - 50)
+
+    def test_a_session_that_could_not_say_it_closed_joins_the_closing_that_ended_it(self):
+        self.session(1, NOW - 60)
+        self.session(2, at=(NOW - 40_000) * 1000)
+        self.session(3, NOW - 50_000)
+        self.assertEqual([sorted(closed) for closed in self.sets()], [[1, 2], [3]])
 
     def test_a_tab_being_opened_is_left_out_until_it_has_had_its_time(self):
         self.session(1, NOW - 600, reopenedAt=(NOW - 5) * 1000)
@@ -194,8 +201,8 @@ class Reopening(World):
         for number in (1, 2, 3):
             self.session(number, NOW - 60)
         self.place({1: place('w', 1, terminal='A'), 2: place('w', 2, terminal='B'), 3: place('w', 3, terminal='C')})
-        # B's tab runs an editor now, and C's is gone.
-        _, _, status, (script,) = self.run_main(terminals={11: ('A', '-/bin/zsh'), 12: ('B', 'vim')})
+        # B's tab runs another session now, under cca's own bash, and C's is gone.
+        _, _, status, (script,) = self.run_main(terminals={11: ('A', '-/bin/zsh'), 12: ('B', '/bin/bash /opt/cca run --resume')})
         self.assertEqual(status, 0)
         self.assertIn('set s to first terminal whose id is "A"\n', script)
         self.assertIn(f'input text "cd {self.work} && ', script)
@@ -203,6 +210,20 @@ class Reopening(World):
         self.assertEqual((script.count('new window'), script.count('new tab')), (1, 1))
         for number in (1, 2, 3):
             self.assertEqual(script.count(uuid(number)), 1)
+
+    def test_a_tab_two_sessions_ran_in_takes_the_last_one(self):
+        self.session(1, NOW - 60, at=1)
+        self.session(2, NOW - 60, at=2)
+        self.place({1: place('w', 1, terminal='A'), 2: place('w', 1, terminal='A')})
+        _, _, _, (script,) = self.run_main(terminals={11: ('A', '-zsh')})
+        self.assertEqual((script.count('input text'), script.count('new window')), (1, 1))
+        self.assertIn(uuid(2), script.split('new surface configuration')[0])
+
+    def test_only_a_shell_with_nothing_to_run_is_at_its_prompt(self):
+        for line in ('-/bin/zsh', '-zsh', '/bin/bash --noprofile --norc', 'fish -l', 'zsh -il'):
+            self.assertTrue(reopen.at_prompt(line.split()), line)
+        for line in ('', '/bin/bash /opt/cca run', 'bash -c ls', 'zsh -lc ls', 'vim', 'sh build.sh', '/usr/bin/login -flp me zsh'):
+            self.assertFalse(reopen.at_prompt(line.split()), line)
 
     def test_a_second_run_does_not_open_the_same_tabs_again(self):
         self.session(1, NOW - 60)
@@ -212,17 +233,21 @@ class Reopening(World):
         self.assertIn('Nothing to reopen', out)
 
     def test_a_session_cut_off_mid_turn_is_told_to_go_on_only_with_continue(self):
-        for number in (1, 2):
-            self.session(number, NOW - 60)
-        (self.root / 'background' / uuid(1)).write_text('{"turn": "t1"}\n')
-        (self.root / 'background' / uuid(2)).write_text('{"tasks": []}\n')
+        def close():
+            self.session(1, NOW - 60, working=True)
+            for number in (2, 3, 4, 5):
+                self.session(number, NOW - 60, working=False)
+        close()
+        # 2 waited for a build, 3 only watched, 4 had nothing, 5's turn was stopped with Esc.
+        for number, held in ((2, {'tasks': [{'id': 'b', 'type': 'shell'}]}), (3, {'tasks': [{'id': 'm', 'type': 'monitor'}]}),
+                             (4, {'tasks': []}), (5, {'turn': 't1'})):
+            (self.root / 'background' / uuid(number)).write_text(json.dumps(held))
         listed, *_ = self.run_main('list')
-        self.assertEqual(listed.count('cut off mid-turn'), 1)
+        self.assertEqual((listed.count('cut off mid-turn'), listed.count('was waiting for background work')), (1, 1))
         out, _, _, (script,) = self.run_main('--continue')
-        self.assertEqual(script.count('[cc-accounts]'), 1)
+        self.assertEqual(script.count('[cc-accounts]'), 2)
         self.assertNotIn('wait for you', out)
-        for number in (1, 2):
-            self.session(number, NOW - 60)
+        close()
         out, _, _, (script,) = self.run_main()
         self.assertNotIn('[cc-accounts]', script)
         self.assertIn('wait for you', out)
@@ -309,8 +334,8 @@ class Places(World):
         self.session(2, NOW - 60, tty='ttys001')
         self.session(3, tty='ttys001', pid=5)
         held = {uuid(2): place('old', 4), uuid(3): place('older', 5), uuid(9): place('gone', 1)}
-        found = open_sessions.placed(open_sessions.records(self.root), held, open_sessions.parse_layout(self.LINES), {1001: STARTED_AT})
-        self.assertEqual(found, {uuid(1): place('win-1', 1, tab='tab-a', shown=True), uuid(2): place('old', 4), uuid(3): place('older', 5)})
+        found = open_sessions.placed(open_sessions.records(self.root), held, open_sessions.parse_layout(self.LINES), {1001: STARTED_AT}, NOW)
+        self.assertEqual(found, {uuid(1): {**place('win-1', 1, tab='tab-a', shown=True), 'seen': NOW}, uuid(2): place('old', 4), uuid(3): place('older', 5)})
 
     def test_the_script_parts_its_cells_by_number_since_tab_is_ghosttys_own_word(self):
         self.assertNotIn('& tab', open_sessions.LAYOUT)

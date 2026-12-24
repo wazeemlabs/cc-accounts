@@ -186,6 +186,7 @@ export const register: Register = on => {
       state.waiting = undefined
       watchForRoom($, state, waiting)
       await save($, state)
+      await noteOpen($, state, open)
       if (state.root !== undefined) await $.fs.write(recordFile(state.root, await $.session.id()), turnMark(e.turnId))
       // A person or a wake started it again: nothing is left to wake it for,
       // and a refusal in this turn writes the record again.

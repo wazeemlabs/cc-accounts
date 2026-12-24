@@ -25,7 +25,7 @@
 #                              reopen the terminal sessions whose windows were
 #                              closed, or that a restart ended, each in the
 #                              window and tab it was in (Ghostty on macOS);
-#                              --continue tells those cut off mid-turn to go on
+#                              --continue tells those cut off to go on
 #   cca uninstall              undo init's shell, settings and VS Code changes
 #   cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>
 #                              count one call a client outside Claude Code made

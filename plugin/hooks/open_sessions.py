@@ -149,16 +149,18 @@ def parse_layout(text):
     return found
 
 
-def placed(open_records, held, layout, running):
+def placed(open_records, held, layout, running, now):
     """The places to save: a running conversation's tab as Ghostty has it now,
-    any other's as it was, and none for one off the list."""
+    any other's as it was, and none for one off the list. `seen` is when the
+    session was last known to be on screen, in seconds."""
     result = {}
     for session, record in open_records.items():
         on_screen = 'closedAt' not in record and runs(running, record['pid'], record['started'])
         place = layout.get(os.path.basename(record['tty'])) if on_screen else None
-        place = place or held.get(session)
         if place is not None:
-            result[session] = place
+            result[session] = {**place, 'seen': now}
+        elif session in held:
+            result[session] = held[session]
     return result
 
 
@@ -185,7 +187,7 @@ def main():
         at = time.time()
         layout = ask_ghostty()
         write_json(root / 'open-places.json',
-                   {'at': at, 'places': placed(records(root), places(root), layout, processes())})
+                   {'at': at, 'places': placed(records(root), places(root), layout, processes(), at)})
 
 
 if __name__ == '__main__':

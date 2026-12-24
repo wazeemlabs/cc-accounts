@@ -7,7 +7,7 @@ in, with the tab names the person gave and the model, effort and permission
 mode it had. They are kept in sets, one per
 closing; with no argument it opens the last set. A conversation the person
 left (/exit) or that runs somewhere is in none (plugin/hooks/open.ts).
-With --continue, a session cut off in the middle of a turn is told to go on;
+With --continue, a session cut off in a turn or its background work is told to go on;
 otherwise it waits, as the others do, for its person.
 
 Ghostty opens the tabs, through its AppleScript. A tab that is still there, as
@@ -53,8 +53,9 @@ tell application "Ghostty"
   return out
 end tell
 '''
-GO_ON = ('[cc-accounts] This session was ended in the middle of your last turn (its terminal was closed, or the machine restarted) '
-         'and has now been reopened. Check what that turn had finished and which background work still runs, then go on with it.')
+GO_ON = ('[cc-accounts] This session was ended while it worked (its terminal was closed, or the machine restarted) and has now been '
+         'reopened. Work it ran in the background may have been stopped with it. Check what was finished and what still runs '
+         '(cca job list shows the cca jobs), start again what you still need, then go on.')
 
 
 def boot_seconds():
@@ -71,14 +72,18 @@ def boot_seconds():
     return int(match.group(1)) if match else None
 
 
-def closed_seconds(record, boot):
-    """When the conversation left the screen. One with no closing time was
-    ended by a restart, when the machine has started since it was last seen,
-    or by a crash, soon after."""
-    seen = record.get('closedAt', record['at']) / 1000
-    if boot is not None and seen < boot and ('closedAt' not in record or boot - seen <= RESTART_SECONDS):
+def closed_seconds(record, place, boot, closings):
+    """When the conversation left the screen. One that could not say (a crash,
+    a kill) was ended by the restart, when the machine has started since it
+    was last seen; else by the first of `closings`, the times others gave,
+    since then; else right after it was last seen."""
+    if 'closedAt' in record:
+        closed = record['closedAt'] / 1000
+        return boot if boot is not None and 0 < boot - closed <= RESTART_SECONDS else closed
+    seen = max(record['at'] / 1000, (place or {}).get('seen', 0))
+    if boot is not None and seen < boot:
         return boot
-    return seen
+    return min((closing for closing in closings if closing >= seen), default=seen)
 
 
 def registered(shared, running):
@@ -95,8 +100,10 @@ def closed_sets(root, shared, now, boot, running):
     """The closed conversations, newest set first, each a list of records."""
     live = registered(shared, running)
     held = places(root)
+    known = records(root)
+    closings = [record['closedAt'] / 1000 for record in known.values() if 'closedAt' in record]
     found = []
-    for session, record in records(root).items():
+    for session, record in known.items():
         if session in live or runs(running, record['pid'], record['started']):
             continue
         if now - record.get('reopenedAt', 0) / 1000 < OPENING_SECONDS:
@@ -104,8 +111,8 @@ def closed_sets(root, shared, now, boot, running):
         # A session closed before its first message left nothing to reopen.
         if next((shared / 'projects').glob(f'*/{session}.jsonl'), None) is None:
             continue
-        found.append({**record, 'closed': closed_seconds(record, boot), 'place': held.get(session),
-                      'working': was_working(root, session)})
+        found.append({**record, 'closed': closed_seconds(record, held.get(session), boot, closings),
+                      'place': held.get(session), 'cut': cut_off(root, record)})
     found.sort(key=lambda record: -record['closed'])
     sets = []
     for record in found:
@@ -142,7 +149,7 @@ def command(record, cca, go_on=False):
     mode = record.get('mode')
     if isinstance(mode, str) and MODE.match(mode):
         words += ['--permission-mode', mode]
-    if go_on and record['working']:
+    if go_on and record['cut']:
         words.append(GO_ON)
     return shlex.join(words)
 
@@ -151,6 +158,14 @@ def quoted(text):
     """An AppleScript string."""
     escaped = text.replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n').replace('\r', '\\r')
     return f'"{escaped}"'
+
+
+def at_prompt(words):
+    """Whether a command line is a shell a person types into: a shell with no
+    script and no command. cca itself is `/bin/bash .../cca run`: a tab that
+    runs a session has bash in front, and must never be typed into."""
+    return bool(words) and os.path.basename(words[0]).lstrip('-') in SHELLS and all(
+        re.match(r'^--?[a-z-]+$', word) and not re.match(r'^-[a-z]*c', word) for word in words[1:])
 
 
 def waiting_terminals():
@@ -164,19 +179,21 @@ def waiting_terminals():
             pids[int(pid)] = terminal
     if not pids:
         return set()
-    named = subprocess.run(['ps', '-o', 'pid=,comm=', '-p', ','.join(map(str, pids))], capture_output=True, text=True).stdout
+    listed = subprocess.run(['ps', '-o', 'pid=,args=', '-p', ','.join(map(str, pids))], capture_output=True, text=True).stdout
     found = set()
-    for line in named.splitlines():
-        pid, _, name = line.strip().partition(' ')
-        if os.path.basename(name.strip()).lstrip('-') in SHELLS:
+    for line in listed.splitlines():
+        pid, *words = line.split()
+        if at_prompt(words):
             found.add(pids[int(pid)])
     return found
 
 
 def typed(record, cca, env, go_on):
-    """The lines that type the command at the prompt of the session's own tab."""
+    """The lines that type the command at the prompt of the session's own tab,
+    in place of what may stand there half typed (ctrl+u)."""
     line = f'cd {shlex.quote(record["cwd"])} && {"".join(shlex.quote(value) + " " for value in ["env", *env] if env)}{command(record, cca, go_on)}'
-    return [f'set s to first terminal whose id is {quoted(record["place"]["terminal"])}', f'input text {quoted(line)} to s', 'send key "enter" to s']
+    return [f'set s to first terminal whose id is {quoted(record["place"]["terminal"])}',
+            'send key "u" modifiers "control" to s', f'input text {quoted(line)} to s', 'send key "enter" to s']
 
 
 def script(windows, cca, env, go_on=False, still=()):
@@ -235,24 +252,31 @@ def title(root, record):
     return (held if isinstance(held, str) and held else record['name']) or record['sessionId'][:8]
 
 
-def was_working(root, session):
-    """Whether a turn was cut off: its end never replaced its mark (background.ts)."""
-    mark = read_json(root / 'background' / session)
-    return isinstance(mark, dict) and isinstance(mark.get('turn'), str)
+def cut_off(root, record):
+    """What the closing stopped, as the list says it, or '': a turn, or the
+    background work the last turn left running (background.ts), whose end
+    would have woken the session. A watch (a Monitor) is no work."""
+    if record.get('working') is True:
+        return 'cut off mid-turn'
+    held = read_json(root / 'background' / record['sessionId'])
+    tasks = held.get('tasks') if isinstance(held, dict) else None
+    if isinstance(tasks, list) and any(isinstance(task, dict) and task.get('type') != 'monitor' for task in tasks):
+        return 'was waiting for background work'
+    return ''
 
 
 def describe(root, closed):
     """The set's lines, window by window, front window first."""
     windows = windows_of(closed)[::-1]
-    rows = [(title(root, record)[:60], os.path.basename(record['cwd']), record['working'])
+    rows = [(title(root, record)[:60], os.path.basename(record['cwd']), record['cut'])
             for window in windows for tab in window for record in tab]
     width = max(len(name) for name, _, _ in rows)
     lines, row = [], iter(rows)
     for window in windows:
         for number, _ in enumerate(record for tab in window for record in tab):
-            name, folder, working = next(row)
+            name, folder, cut = next(row)
             lead = '  -' if number == 0 and len(windows) > 1 else '   '
-            lines.append(f'{lead} {name:<{width}}  {folder}{"  (cut off mid-turn)" if working else ""}')
+            lines.append(f'{lead} {name:<{width}}  {folder}{f"  ({cut})" if cut else ""}')
     return lines
 
 
@@ -273,13 +297,19 @@ def reopen(closed, args, env):
     opened = True
     if ghostty:
         waiting = waiting_terminals()
-        still = [record for record in ghostty if (record['place'] or {}).get('terminal') in waiting]
+        still = []
+        # Newest first: a tab two of them ran in takes the last one.
+        for record in sorted(ghostty, key=lambda record: -record['at']):
+            terminal = (record['place'] or {}).get('terminal')
+            if terminal in waiting:
+                waiting.remove(terminal)
+                still.append(record)
         new = [record for record in ghostty if record not in still]
         done = subprocess.run(['osascript', '-e', script(windows_of(new), args.cca, env, args.go_on, still)], capture_output=True, text=True)
         opened = done.returncode == 0
         if opened:
             for record in ghostty:
-                kept = {key: value for key, value in record.items() if key not in ('closed', 'place', 'working')}
+                kept = {key: value for key, value in record.items() if key not in ('closed', 'place', 'cut')}
                 write_json(args.root / 'open' / f'{record["sessionId"]}.json', {**kept, 'reopenedAt': time.time() * 1000})
         else:
             print(f'cca: Ghostty could not open the tabs: {done.stderr.strip()}', file=sys.stderr)
@@ -330,8 +360,8 @@ def main():
     for closed in chosen:
         print('\n'.join([f'Reopening {headline(closed, now)}:', *describe(args.root, closed)]), flush=True)
         complete = reopen(closed, args, env) and complete
-    if not args.go_on and any(record['working'] for closed in chosen for record in closed):
-        print('The ones cut off mid-turn wait for you: tell them to go on, or use cca reopen --continue next time.')
+    if not args.go_on and any(record['cut'] for closed in chosen for record in closed):
+        print('The ones that were cut off wait for you: tell them to go on, or use cca reopen --continue next time.')
     if not complete:
         sys.exit(1)
 
