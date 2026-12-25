@@ -32,6 +32,7 @@ export function snapshot(state: SwitchState): SavedSwitch {
     stranded: state.stranded ?? null,
     strandedNote: state.strandedNote ?? null,
     browser: state.browser,
+    pages: [...state.pages],
     waiting: state.waiting ?? null,
   }
 }
@@ -58,6 +59,7 @@ export function parseSaved(value: unknown): SavedSwitch | undefined {
   if (saved.turn !== undefined && typeof saved.turn !== 'boolean') return undefined
   if (!optional(saved.answered) || !optional(saved.stranded) || !optional(saved.strandedNote)) return undefined
   if (saved.browser !== undefined && typeof saved.browser !== 'boolean') return undefined
+  if (saved.pages !== undefined && !(Array.isArray(saved.pages) && saved.pages.every(name => typeof name === 'string'))) return undefined
   if (saved.waiting !== undefined && saved.waiting !== null && !isStop(saved.waiting)) return undefined
   const pending = saved.pending as Record<string, unknown> | null
   if (pending !== null) {
@@ -97,6 +99,7 @@ export async function restore($: EngineInterface, state: SwitchState, exitNow: P
   state.stranded = saved.stranded ?? undefined
   state.strandedNote = saved.strandedNote ?? undefined
   state.browser = saved.browser ?? false
+  state.pages = new Set(saved.pages ?? [])
   state.waiting = saved.waiting ?? undefined
   // A queued switch goes on only where this process can still be ended for it.
   // One saved with no word of who asked is a person's, never decided again.

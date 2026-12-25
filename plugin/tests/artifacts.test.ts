@@ -2,7 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import {
   artifactsText, callContext, elsewhere, isLostWatch, linkIn, notesFile, parseNotes, published, withNote, type Published,
 } from '../hooks/artifacts'
-import { browserText, usesBrowser } from '../hooks/browser'
+import { browserText, PAGES_TEXT, pagesAfter, usesBrowser } from '../hooks/browser'
 import { followUpText } from '../hooks/usage'
 import { ROOT, SESSION, START, SUPERVISED, SWITCH, endTurn, limits, startTurn, world } from './world'
 
@@ -91,6 +91,27 @@ describe('the browser extension after a move', () => {
   })
 })
 
+describe('pages open in a Playwright browser', () => {
+  const none: ReadonlySet<string> = new Set()
+  const one: ReadonlySet<string> = new Set(['playwright-chrome'])
+
+  test('any call opens one, on the server it names; other tools change nothing', () => {
+    expect([...pagesAfter(none, 'mcp__playwright-chrome__browser_navigate', '')]).toEqual(['playwright-chrome'])
+    expect([...pagesAfter(one, 'mcp__plugin_playwright_playwright__browser_click', '')]).toEqual(['playwright-chrome', 'plugin_playwright_playwright'])
+    expect(pagesAfter(one, 'mcp__playwright-chrome__browser_click', '')).toBe(one)
+    expect(pagesAfter(none, 'mcp__claude-in-chrome__navigate', '')).toBe(none)
+    expect(pagesAfter(none, 'Bash', '')).toBe(none)
+  })
+
+  test('browser_close and closing the last tab leave none; a page that only shows those words does not', () => {
+    const closed = '### Result\nNo open tabs. Navigate to a URL to create one.'
+    expect([...pagesAfter(one, 'mcp__playwright-chrome__browser_close', '')]).toEqual([])
+    expect([...pagesAfter(one, 'mcp__playwright-chrome__browser_tabs', closed)]).toEqual([])
+    expect(pagesAfter(one, 'mcp__playwright-chrome__browser_tabs', '### Result\n- 0: [No open tabs.](x)')).toBe(one)
+    expect(pagesAfter(one, 'mcp__playwright-chrome__browser_find', closed)).toBe(one)
+  })
+})
+
 describe('what a moved conversation is told', () => {
   const move = { from: '1', to: '2', interrupted: false, stop: { window: 'five_hour' }, stopped: ['shell "npm test"'] }
 
@@ -101,6 +122,11 @@ describe('what a moved conversation is told', () => {
         'The move stopped this background work, so start again whatever of it is still needed: shell "npm test". ' +
         `${artifactsText([NOTE], '2')} ${browserText('2')}`,
     )
+  })
+
+  test('pages the move closed are told, and alone start no turn', () => {
+    expect(followUpText({ ...move, pages: true })).toBe(`${followUpText(move)} ${PAGES_TEXT}`)
+    expect(followUpText({ from: '1', to: '2', interrupted: false, stop: undefined, stopped: [], pages: true })).toBeUndefined()
   })
 
   test('with none left behind and no browser used, nothing is added', () => {

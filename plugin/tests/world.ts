@@ -59,6 +59,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   const agents: AgentInfo[] = []
   // What each tool answers, by tool name, and the tools that refuse.
   const results = new Map<string, unknown>()
+  // The text a tool answers with, where a test reads it: none otherwise.
+  const texts = new Map<string, string>()
   // The session's scheduled prompts as the cron tools keep them; `made`
   // numbers the ids CronCreate gives.
   const crons = { jobs: [] as { id: string; cron: string; humanSchedule: string; prompt: string; recurring?: boolean; nextFireAt?: number }[], made: 0 }
@@ -279,7 +281,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       crons.jobs.push(job)
       return { result: { id: job.id, humanSchedule: job.humanSchedule, recurring: job.recurring } as never, text: '' }
     }
-    return { result: results.get(e.tool) as never, text: '' }
+    return { result: results.get(e.tool) as never, text: texts.get(e.tool) ?? '' }
   })
   let signals = 0
   // The Claude Code process's physical footprint in bytes (refresh.ts), and
@@ -466,7 +468,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   })
   return {
     modes,
-    files, ran, statuses, logs, clock, killed, agents, state, results, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
+    files, ran, statuses, logs, clock, killed, agents, state, results, texts, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
     store, draft, mtimes, cpu, tools, owns, activity, atTurnEnd, screen,
   }

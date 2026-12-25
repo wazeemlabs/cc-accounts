@@ -78,6 +78,8 @@ export type SwitchState = {
   strandedNote: string | undefined
   // Whether this conversation called the Claude in Chrome tools (browser.ts).
   browser: boolean
+  // The Playwright servers this conversation has pages open in (browser.ts).
+  pages: ReadonlySet<string>
   // What stopped the session's last turn while no account had room to move
   // to: it checks again until it can go on (balance.ts, recheck).
   waiting: Stop | undefined
@@ -96,6 +98,7 @@ export function newState(): SwitchState {
     stranded: undefined,
     strandedNote: undefined,
     browser: false,
+    pages: new Set(),
     waiting: undefined,
   }
 }
@@ -409,7 +412,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       if (count > 0) savedUnder = ctx.root
     }
     const exited = await runExit($, state, pending, {
-      from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, unread, ...(restart && { restart: true }),
+      from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, pages: state.pages.size > 0, unread, ...(restart && { restart: true }),
     })
     // A process that could not end runs on: its scheduled prompts go back now.
     if (!exited && savedUnder !== undefined) await restoreAndTell($, savedUnder, exit.sessionId)

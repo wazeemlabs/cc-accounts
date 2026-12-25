@@ -92,6 +92,55 @@ describe('a session restarts after its compaction', () => {
     expect(w.ran).toEqual(['CronDelete c0', 'exit'])
   })
 
+  const NAVIGATE = { tool: 'mcp__playwright-chrome__browser_navigate', url: 'https://example.com' } as never
+  const CLOSE_TAB = { tool: 'mcp__playwright-chrome__browser_tabs', action: 'close' } as never
+
+  test('a page open in a Playwright browser, as a form that waits for a yes, holds it until the last tab is closed', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    let turnId = await startTurn($)
+    await $.tool.call(NAVIGATE)
+    await $.session.compact({ trigger: 'auto', messages })
+    await endTurn($, w, turnId, [])
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    expect(w.debug).toContain('restart after compaction waits: a browser page is open.')
+    turnId = await startTurn($)
+    w.texts.set('mcp__playwright-chrome__browser_tabs', '### Result\n- 0: (current) [Example](https://example.com)')
+    await $.tool.call(CLOSE_TAB)
+    await endTurn($, w, turnId, [])
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    turnId = await startTurn($)
+    w.texts.set('mcp__playwright-chrome__browser_tabs', '### Result\nNo open tabs. Navigate to a URL to create one.')
+    await $.tool.call(CLOSE_TAB)
+    await endTurn($, w, turnId, [])
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['exit'])
+  })
+
+  test('a browser call that failed opened nothing and closed nothing', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    w.errors.add('mcp__playwright-chrome__browser_navigate')
+    await $.tool.call(NAVIGATE)
+    await $.session.compact({ trigger: 'manual', messages })
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['exit'])
+  })
+
+  test('a reload of the plugin still knows the open page', async ($, on) => {
+    const w = world(on, TERMINAL)
+    w.state.set('cc-accounts.switching', {
+      pending: null, tasks: [], turn: false, answered: null, stranded: null, strandedNote: null, pages: ['playwright-chrome'],
+    })
+    await $.session.start(START)
+    await $.session.compact({ trigger: 'manual', messages })
+    await w.clock.advance(0)
+    expect(w.ran).toEqual([])
+    expect(w.debug).toContain('restart after compaction waits: a browser page is open.')
+  })
+
   test('a subagent holds it', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)

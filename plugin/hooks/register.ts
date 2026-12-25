@@ -1,7 +1,7 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { afterCall } from './artifacts'
 import { taskStarted, turnMark } from './background'
-import { usesBrowser } from './browser'
+import { pagesAfter, usesBrowser } from './browser'
 import { accountCommand } from './command'
 import { balance, noteMeasure, recheck, showStatus, startOrDefault, WAIT_MS } from './balance'
 import { context, describeError, exitOf, record, type Context } from './context'
@@ -354,6 +354,13 @@ export const register: Register = on => {
     if (usesBrowser(e.tool) && !state.browser) {
       state.browser = true
       await save($, state)
+    }
+    if (answer.deny === undefined && answer.isError !== true) {
+      const pages = pagesAfter(state.pages, e.tool, answer.text ?? '')
+      if (pages !== state.pages) {
+        state.pages = pages
+        await save($, state)
+      }
     }
     if (answer.result !== undefined) {
       const task = taskStarted(e.tool, e as unknown as Record<string, unknown>, answer.result)

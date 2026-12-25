@@ -7,7 +7,8 @@
 // after one the reopened session works from exactly what the live one had.
 //
 // It restarts only where nothing is lost: the main loop's turn has ended, no
-// other switch is pending, and no subagent, workflow or remote agent runs. A
+// other switch is pending, no page is open in a Playwright browser
+// (browser.ts), and no subagent, workflow or remote agent runs. A
 // watch, and a background shell that only waits (passive.ts), it ends, and
 // the reopened conversation is asked in one message to start them again;
 // with none, it is sent nothing and starts no turn. Scheduled prompts
@@ -62,6 +63,7 @@ async function judge($: EngineInterface, state: SwitchState): Promise<{ held: st
   if (state.pending !== undefined || state.ending) return { held: 'a move is pending' }
   const wait = await waitingFor($, state)
   if (wait.turn) return { held: 'a turn is running' }
+  if (state.pages.size > 0) return { held: 'a browser page is open' }
   const shells = wait.tasks.filter(task => task.type === 'shell')
   if (shells.length < wait.tasks.length) return { held: 'a subagent or workflow is running' }
   if (shells.length === 0) return { ends: [] }

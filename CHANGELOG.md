@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.3 (2026-12-25)
+
+- A restart after compaction waits while the conversation has a page open in a Playwright MCP browser. The server closes a session's pages when its process ends, so a restart closed a filled-in form that waited for the person's yes. The session restarts at the end of the turn in which its last tab is closed (`browser_tabs` close, or `browser_close`).
+- A move to another account still goes at once, since the account may have nothing left. When it starts the conversation again, it now says that the pages were closed and to check what was already sent.
+
 ## 0.48.2 (2026-12-24)
 
 - An update of the plugin no longer leaves an idle session believing a turn runs. A reload waits for the turn to end and starts 20 ms after it, before the last load had saved the end, so the new load counted a turn that never ended. That session then held every queued `/account` move and every restart after compaction for good, did not go on by itself when its account had room again, and was listed by `cca reopen` as cut off mid-turn. The plugin now keeps whether a turn runs, not a count, saves its end first, and takes Claude Code's word that a session is idle. Sessions already stuck come right with this update.

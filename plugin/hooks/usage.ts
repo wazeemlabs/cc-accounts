@@ -8,7 +8,7 @@
 // session yet has no reading, and counts as unused until one reports.
 
 import { artifactsText, type Published } from './artifacts'
-import { browserText } from './browser'
+import { browserText, PAGES_TEXT } from './browser'
 
 export type Window = { percentUsed: number; resetsAt?: string }
 
@@ -428,6 +428,8 @@ export type Move = {
   // browser.ts).
   left?: readonly Published[]
   browser?: boolean
+  // Whether it had pages open in a Playwright browser, which the move closed.
+  pages?: boolean
   // A restart after compaction on the same account, not a move (refresh.ts).
   restart?: boolean
   // Messages from other sessions that reached the old process unread (inbox.ts).
@@ -485,6 +487,7 @@ export function followUpText(move: Move): string | undefined {
     const left = artifactsText(move.left ?? [], move.to)
     if (left !== undefined) parts.push(left)
     if (move.browser) parts.push(browserText(move.to))
+    if (move.pages) parts.push(PAGES_TEXT)
   }
   return parts.length === 0 ? undefined : `[cc-accounts] ${parts.join(' ')}`
 }
