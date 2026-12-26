@@ -433,7 +433,10 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     const exited = await runExit($, state, pending, {
       from, to: target, stop, interrupted: false, stopped, left, browser: state.browser, pages: state.pages.size > 0, unread, ...(restart && { restart: true }),
     })
-    // A process that could not end runs on: its scheduled prompts go back now.
+    // A process that could not end runs on: its scheduled prompts go back now,
+    // and its followers still follow their jobs. A terminal's were stopped
+    // before the exit, so there the jobs are left to run on.
+    if (!exited && exit.kind !== 'terminal') await unkeep($, kept)
     if (!exited && savedUnder !== undefined) await restoreAndTell($, savedUnder, exit.sessionId)
   } catch (error) {
     $.ui.log(`the switch to ${target} failed (${describeError(error)}); type /account ${target} again.`)

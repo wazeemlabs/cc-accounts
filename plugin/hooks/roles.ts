@@ -6,7 +6,8 @@
 // now keeps a short title (two to five words) and one line on its current
 // work, set by the session itself through the describe_session tool, or the
 // title by its person with /account title. The session is reminded at each
-// start: to set them when it has none, and to check them when it has.
+// start, by a command hook (remind-title.py): to set them when it has none,
+// and to check them when it has.
 //
 // ListAgents is followed by a table of every running session: its title, its
 // registry name, project, state, and its line. A message sent to a title
@@ -19,7 +20,7 @@
 // <session>.json, so a title survives a restart, a move to another account
 // and a resume. A file untouched for ROLE_DAYS is removed.
 import type { EngineInterface, On } from 'claude-code'
-import { context, describeError, run, type Context } from './context'
+import { builtInTools, context, describeError, run, type Context } from './context'
 import { projectName } from './priorities'
 import { ensurePrivateDir, readJson, writePrivate } from './private'
 import { span } from './sessions'
@@ -194,16 +195,6 @@ export function routeByTitle(
   return { to: `uds:${found[0]!.socket}` }
 }
 
-// The reminder each start adds: set a title and line, or check them.
-export function startReminder(role: Role | undefined): string {
-  if (role === undefined) {
-    return `cc-accounts: other sessions find this one by a short title. Once you know your job here, call ${TOOL} with a ` +
-      'title of two to five words for your role and one line on what you are doing; call it again when that changes.'
-  }
-  return `cc-accounts: this session's title is "${role.title}", and its line: ${role.line || '(none)'}. ` +
-    `If your job has changed, call ${TOOL} to say so; other sessions read it in ListAgents and send by the title.`
-}
-
 // Removes role files untouched for ROLE_DAYS: their conversations ended long ago.
 export async function pruneRoles($: EngineInterface, root: string): Promise<void> {
   const dir = dirOf(root)
@@ -239,7 +230,9 @@ export async function startRoles($: EngineInterface, ctx: Context | undefined): 
       isDeferred: false,
     })
   } catch (error) {
-    $.ui.log(`could not offer the describe_session tool (${describeError(error)}).`)
+    // A session with no built-in tools takes none from plugins: nothing failed.
+    const expected = (await builtInTools($)).length === 0
+    $.ui.log(`could not offer the describe_session tool (${describeError(error)}).`, expected ? { to: 'debug' } : undefined)
   }
   if (ctx === undefined) return
   await pruneRoles($, ctx.root).catch((error: unknown) => {
@@ -248,17 +241,6 @@ export async function startRoles($: EngineInterface, ctx: Context | undefined): 
 }
 
 export function registerRoles(on: On): void {
-  on('classic.SessionStart', async ($, e, next) => {
-    const result = await next(e)
-    const ctx = await context($)
-    if (ctx === undefined) return result
-    const reminder = startReminder(await readRole($, ctx.root, await $.session.id()))
-    return { ...result, additionalContext: [...(result.additionalContext ?? []), reminder] }
-  }).catch(async ($, e, next) => {
-    $.ui.log(`could not remind this session of its title (${describeError(next.error)}).`, { to: 'debug' })
-    return next(e)
-  })
-
   // Served at tool.call, so describing the session asks no permission: it
   // writes only this conversation's own role file.
   on('tool.call', { tool: TOOL_NAME }, async ($, e) => {

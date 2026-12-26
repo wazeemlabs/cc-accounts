@@ -47,6 +47,44 @@ out="$("$CCA" job attach "$id")"; wait "$first"
 check "with two followers, the latest prints the end, both exit, and the folder goes" "cca job: ended, status 0|no" \
   "$(echo "$out" | tail -1)|$([[ -d "$jobs_dir/$id" ]] && echo yes || echo no)"
 
+# A job whose supervisor and work went without writing its end, as a restart
+# of the computer leaves it. Its pid now belongs to another program.
+lost() {
+  mkdir -p "$jobs_dir/$1"
+  echo 'make all' > "$jobs_dir/$1/cmd"; printf 'step 1\nstep 2\n' > "$jobs_dir/$1/log"
+  echo "$2" > "$jobs_dir/$1/pid"; echo "$2" > "$jobs_dir/$1/follower"
+}
+set -m; sleep 60 & other=$!; set +m
+lost lost-1 "$other"
+check "a job a restart ended is not listed as running when another program has its pid" "1" "$("$CCA" job list | grep -c '^lost-1  gone')"
+check "job stop leaves the program that has its pid alone, and says the job is not running" "cca job lost-1: not running|alive" \
+  "$("$CCA" job stop lost-1 2>&1)|$(kill -0 "$other" 2>/dev/null && echo alive || echo killed)"
+"$CCA" job attach lost-1 > "$LOG.lost" 2>&1 & first=$!
+for _ in $(seq 1 20); do kill -0 "$first" 2>/dev/null || break; sleep 0.25; done
+kill "$first" 2>/dev/null; wait "$first"; status=$?
+check "attach to it prints what it had written and that its end is not known, and does not wait for ever" \
+  "1|step 1|step 2|cca job: ended, status unknown: this computer restarted or its supervisor was killed" "$status|$(sed 1d "$LOG.lost" | paste -sd'|' -)"
+check "and its folder goes" "no" "$([[ -d "$jobs_dir/lost-1" ]] && echo yes || echo no)"
+kill "$other"; wait "$other" 2>/dev/null
+
+lost lost-old 999999; lost lost-new 999999
+touch -t 202601010000 "$jobs_dir/lost-old/log"
+"$CCA" job run 'sleep 60' > "$LOG.long" 2>&1 & follower=$!
+sleep 1.5; long="$(id_of "$LOG.long")"
+touch -t 202601010000 "$jobs_dir/$long/log"
+"$CCA" job run true > /dev/null 2>&1
+check "a new job clears the folder of one lost over a week ago, not a recent one's nor one still running" "no|yes|yes" \
+  "$(for id in lost-old lost-new "$long"; do [[ -d "$jobs_dir/$id" ]] && echo yes || echo no; done | paste -sd'|' -)"
+"$CCA" job stop "$long" > /dev/null; wait "$follower"
+
+"$CCA" job run 'echo began; sleep 60' > "$LOG.dies" 2>&1 & follower=$!
+sleep 1.5; id="$(id_of "$LOG.dies")"; work="$(cat "$jobs_dir/$id/pid")"
+kill -KILL "$(pgrep -f "supervise $jobs_dir/$id")"
+check "a job whose supervisor alone was killed still counts as running, and job stop ends its work" "1|cca job $id: stopped" \
+  "$("$CCA" job list | grep -c "^$id  running")|$("$CCA" job stop "$id")"
+gone "$work"; check "its work is gone too" "0" "$?"
+wait "$follower"; check "and its follower ends" "1" "$?"
+
 check "attach refuses a job that is not there" "cca job: no job nope" "$("$CCA" job attach nope 2>&1)"
 check "run wants the command as one string" "cca job run: give the command as one string, or on stdin" "$("$CCA" job run echo hi 2>&1 </dev/null)"
 

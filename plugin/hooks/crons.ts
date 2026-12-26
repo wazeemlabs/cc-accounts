@@ -20,7 +20,7 @@
 // unless the resume set the others again, which means it fired it; a
 // recurring one keeps its schedule.
 import type { EngineInterface } from 'claude-code'
-import { describeError } from './context'
+import { builtInTools, describeError } from './context'
 import { ensurePrivateDir, readJson, removeFile, writePrivate } from './private'
 
 export type SavedCron = { cron: string; prompt: string; recurring: boolean; nextFireAt?: number }
@@ -43,11 +43,21 @@ async function listCrons($: EngineInterface): Promise<Listed[]> {
   return (await callTool<{ jobs: Listed[] }>($, { tool: 'CronList' })).jobs
 }
 
+// Whether a failed CronList only means that this session cannot schedule: it
+// was started without the tool. Asked after a failure alone, so a list that
+// misses the tool never leaves a prompt unsaved.
+async function cannotSchedule($: EngineInterface): Promise<boolean> {
+  return !(await builtInTools($)).includes('CronList')
+}
+
 // Writes the session's scheduled prompts down and deletes them; the count
 // saved. A job whose delete fails stays set, and the restore will not set it
 // twice. Nothing scheduled writes nothing.
 export async function saveCrons($: EngineInterface, root: string, sessionId: string): Promise<number> {
-  const jobs = await listCrons($)
+  const jobs = await listCrons($).catch(async (error: unknown) => {
+    if (await cannotSchedule($)) return []
+    throw error
+  })
   if (jobs.length === 0) return 0
   const saved: SavedCron[] = jobs.map(job => ({
     cron: job.cron,

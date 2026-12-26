@@ -75,6 +75,27 @@ describe('a message delivered and not yet read', () => {
     expect(request).not.toContain('already read')
   })
 
+  test('a message read before megabytes of tool results is not carried either', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    const read = envelope(PEER_SOCKET, 'already read')
+    const late = envelope(PEER_SOCKET, 'read last')
+    await $.session.receive({ origin: peerOrigin, text: read })
+    await $.session.receive({ origin: peerOrigin, text: late })
+    const timestamp = new Date(w.clock.now()).toISOString()
+    const result = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'x'.repeat(1024 * 1024) }] }, timestamp })
+    w.transcript.tail = [
+      JSON.stringify({ type: 'user', message: { content: read }, timestamp }),
+      ...Array.from({ length: 6 }, () => result),
+      JSON.stringify({ type: 'user', message: { content: late }, timestamp }),
+    ].join('\n') + '\n'
+    await $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'go', toolUses: [] }] })
+    await w.clock.advance(0)
+    expect(w.files.has(SWITCH)).toBe(true)
+    expect(w.files.get(SWITCH)).not.toContain('read last')
+    expect(w.files.get(SWITCH)).not.toContain('already read')
+  })
+
   test('two identical texts from one peer, both unread, both reach the follow-up, though the same text was read before', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)

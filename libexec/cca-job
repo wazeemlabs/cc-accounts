@@ -12,6 +12,9 @@
 #
 # A job's folder goes once a follower has printed its end, when the job is
 # stopped because its follower was, and a week after an end nobody followed.
+# A restart of the computer, or a KILL, ends a job with no one left to write
+# its status. Such a job is told by its processes being gone (running), never
+# by its pid, which another program may have by then.
 #
 # Run `cca job run` as a background Bash call. The work runs in its own
 # session, under a supervisor that is not a child of Claude Code. The shell
@@ -44,6 +47,8 @@ my $ROOT = ($ENV{CCA_ROOT} || "$ENV{HOME}/.claude-shared/accounts") . '/jobs';
 my $TICK = 1;
 # How long a stopped job gets between TERM and KILL, in seconds.
 my $GRACE = 10;
+# Every how many looks a follower also asks whether the job still runs.
+my $CHECK = 5;
 # How the work runs, as the Bash tool runs a command: $1 the snapshot to
 # source ('' for none), $2 the file holding the command, read whole (the x
 # keeps its trailing newlines from the command substitution).
@@ -60,6 +65,19 @@ sub dir_of {
   my $dir = "$ROOT/$id";
   die "cca job: no job $id\n" unless -d $dir;
   $dir
+}
+
+# Of `dirs`, those whose job still runs, as a set: a process has the folder on
+# its command line, the supervisor (`supervise <dir>`) or the shell that runs
+# the work (`<dir>/cmd`, its last argument). A job's pid file alone does not
+# say so: after a restart of the computer other programs have those pids.
+sub running {
+  my @dirs = @_;
+  return () unless @dirs;
+  open(my $ps, '-|', 'ps', '-axww', '-o', 'args=') or die "cca job: cannot run ps: $!\n";
+  my @args = map { s/\s+\z//r } <$ps>;
+  close $ps or die "cca job: ps failed\n";
+  map { $_ => 1 } grep { my $dir = $_; grep { m{ \Q$dir\E(?:/cmd)?\z} } @args } @dirs
 }
 
 # Stops the job's process group: TERM, then KILL after the grace.
@@ -117,8 +135,9 @@ sub supervise {
 }
 
 # Follows a job: prints its log from `from` on and exits with its status.
+# `fresh`: the job was started just now, so its supervisor may not show yet.
 sub follow {
-  my ($dir, $from) = @_;
+  my ($dir, $from, $fresh) = @_;
   spew("$dir/follower", "$$\n");
   unlink("$dir/keep");
   $| = 1;
@@ -126,21 +145,25 @@ sub follow {
   seek($log, $from, 0);
   # Whether the last byte printed ended a line, so the end line starts its own.
   my $at_line_start = 1;
+  # The end is written before the supervisor goes, so a job found gone gets
+  # one more look for it.
+  my ($looks, $gone) = ($fresh ? 1 : 0, 0);
   while (1) {
     # Gone: another follower printed the end and removed it.
     if (!-d $dir) { print "cca job: ended, followed to its end elsewhere\n"; exit 1 }
     my $ended = defined slurp("$dir/status");
     while (defined(my $line = <$log>)) { print $line; $at_line_start = $line =~ /\n\z/ }
     seek($log, 0, 1);
-    if ($ended) {
-      my $status = slurp("$dir/status");
+    if ($ended || $gone) {
+      my $status = $ended ? slurp("$dir/status") : 'unknown: this computer restarted or its supervisor was killed';
       print "\n" unless $at_line_start;
       print "cca job: ended, status $status\n";
       # Its output now lives in this follower's own output: the folder would
       # only be a second copy. Left to the latest follower when there are two.
       system('rm', '-rf', $dir) if (slurp("$dir/follower") // '') eq $$;
-      exit($status =~ /^\d+$/ ? $status : 143);
+      exit($status =~ /^\d+$/ ? $status : $ended ? 143 : 1);
     }
+    if ($looks++ % $CHECK == 0 && !running($dir)) { $gone = 1; next }
     sleep $TICK;
   }
 }
@@ -155,13 +178,17 @@ sub tail_offset {
 }
 
 # Drops the folders of jobs that ended over a week ago with nobody following
-# them, whose output nobody came back for.
+# them, whose output nobody came back for: by when the end was written, or,
+# for one that went without writing it, by its last output.
 sub prune {
   opendir(my $h, $ROOT) or return;
-  for my $id (grep { !/^\./ } readdir $h) {
-    my $status = "$ROOT/$id/status";
-    system('rm', '-rf', "$ROOT/$id") if -e $status && -M $status > 7;
-  }
+  my @old = grep {
+    my ($dir) = $_;
+    my ($last) = grep { -e } "$dir/status", "$dir/log", $dir;
+    defined $last && -M $last > 7
+  } map { "$ROOT/$_" } grep { !/^\./ } readdir $h;
+  my %running = running(grep { !-e "$_/status" } @old);
+  system('rm', '-rf', $_) for grep { !$running{$_} } @old;
 }
 
 # The shell snapshot the calling Bash tool shell sourced, from its command
@@ -212,7 +239,7 @@ if ($verb eq 'run') {
     exec($^X, __FILE__, 'supervise', $dir) or die "cca job: cannot start the supervisor: $!\n";
   }
   waitpid($child, 0);
-  follow($dir, 0);
+  follow($dir, 0, 1);
 } elsif ($verb eq 'supervise') {
   supervise($ARGV[0]);
 } elsif ($verb eq 'attach') {
@@ -221,14 +248,18 @@ if ($verb eq 'run') {
   follow($dir, tail_offset("$dir/log", 20));
 } elsif ($verb eq 'stop') {
   my $dir = dir_of($ARGV[0]);
+  # Its pid file names some other program once the job is gone.
+  if (defined slurp("$dir/status") || !running($dir)) { print "cca job $ARGV[0]: not running\n"; exit 0 }
   spew("$dir/stopped", "stopped by cca job stop\n");
   stop_group(slurp("$dir/pid"));
   print "cca job $ARGV[0]: stopped\n";
 } elsif ($verb eq 'list') {
   opendir(my $h, $ROOT) or exit 0;
-  for my $id (sort grep { !/^\./ } readdir $h) {
+  my @ids = sort grep { !/^\./ } readdir $h;
+  my %running = running(map { "$ROOT/$_" } @ids);
+  for my $id (@ids) {
     my $status = slurp("$ROOT/$id/status");
-    my $state = defined $status ? "ended ($status)" : alive(slurp("$ROOT/$id/pid")) ? 'running' : 'gone';
+    my $state = defined $status ? "ended ($status)" : $running{"$ROOT/$id"} ? 'running' : 'gone';
     my $cmd = slurp("$ROOT/$id/cmd") // '';
     $cmd =~ s/\s+/ /g;
     printf "%s  %-14s %s\n", $id, $state, length $cmd > 80 ? substr($cmd, 0, 77) . '...' : $cmd;

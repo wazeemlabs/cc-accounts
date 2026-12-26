@@ -255,12 +255,20 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
   })
   // The tools the plugin registered, by name.
   const tools = new Map<string, unknown>()
+  // The tools the model can call. A session started with `--tools ""` has no
+  // built-in one: it takes none from plugins, and a call of one rejects.
+  // `refuses`: a tool of the plugin's is refused for another reason.
+  const builtIn = { refuses: false, names: ['Bash', 'CronCreate', 'CronDelete', 'CronList', 'TaskStop'] }
+  on('tool.list', async () => ({ value: [...builtIn.names, 'mcp__docs__read'].map(name => ({ name, description: '', mcp: name.startsWith('mcp__') })) }))
   on('tool.register', async (_$, e) => {
+    if (builtIn.refuses) throw new Error('registry full')
+    if (builtIn.names.length === 0) throw new Error(`"${e.name}" refused: this session has no built-in tools (--tools "")`)
     tools.set(e.name, e)
     // Plain data only crosses the engine: the engine itself adds `dispose`.
     return { value: { tool: `mcp__cc-accounts__${e.name}` } as never }
   })
   on('tool.call', async (_$, e) => {
+    if (e.tool.startsWith('Cron') && !builtIn.names.includes(e.tool)) throw new Error(`no tool named "${e.tool}" in this session`)
     // A stop is a step of the switch: `ran` keeps it in order with the exit.
     if (e.tool === 'TaskStop') ran.push(`TaskStop ${(e as { task_id?: string }).task_id}`)
     const deny = denied.get(e.tool)
@@ -415,8 +423,12 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     if (e.argv[0] === '/bin/sh' && tailCommand !== null) {
       // The end of the transcript as tail cuts it (-n lines, -c bytes), for
       // why a turn failed, and cut at 4 MiB as $.process.run does.
-      const text = transcript.tail
-      if (text === null) return done(1, 'tail: No such file or directory')
+      if (transcript.tail === null) return done(1, 'tail: No such file or directory')
+      // Where the command first keeps the rows a message's delivery leaves
+      // (inbox.ts), so does this.
+      const text = (e.argv[2] ?? '').includes('(user|attachment|queue-operation)')
+        ? transcript.tail.split(/(?<=\n)/).filter(row => /"type":"(user|attachment|queue-operation)"/.test(row) && !row.includes('"type":"tool_result"')).join('')
+        : transcript.tail
       const count = Number(tailCommand[2])
       const end = tailCommand[1] === 'c'
         ? text.slice(Math.max(0, text.length - count))
@@ -479,7 +491,7 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     modes,
     files, ran, statuses, logs, clock, killed, agents, state, results, texts, crons, exit, denied, errors, during, limits, running, writes, released, slow, transcript, settings, model,
     folder, failWrites, where, prunes, debug, logged, submitted, sent, delivery, window, processes, others, helpers, probes, memory,
-    store, draft, mtimes, cpu, tools, owns, activity, atTurnEnd, screen,
+    store, draft, mtimes, cpu, tools, builtIn, owns, activity, atTurnEnd, screen,
   }
 }
 

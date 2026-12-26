@@ -2,6 +2,16 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.5 (2026-12-27)
+
+- `cca job stop` no longer risks stopping another program. A restart of the computer ends a job without its end being written, and its pid can then belong to anything. A job now counts as running only while a process of its own is there. `cca job list` had shown such a job as running.
+- `cca job attach` to a job a restart ended, and a follower whose supervisor was killed, print the output and say that the end is not known. They waited for ever.
+- Folders of jobs that never wrote their end are cleared after a week, like those of the others. They were kept for good.
+- Sessions on Team, Enterprise and managed accounts are reminded of their title at the start. Claude Code's `cc-plugin-sec-default` keeps the event from the plugin's module there, so no such session was ever asked to set a title. The reminder is a command hook now, which runs on every account.
+- A move or a restart of a conversation with a large transcript no longer passes on messages from other sessions that it had already read. The plugin read the last 8 MB of the transcript and was given the first 4 MB of that, without the newest rows. It now reads only the rows a message leaves.
+- A move that could not end a VS Code session takes the keep off its cca jobs again. Stopping such a job later left its work running.
+- A session started with `--tools ""` no longer reports that it could not offer `describe_session` or take its scheduled prompts off.
+
 ## 0.48.4 (2026-12-27)
 
 - A session cut off by a usage limit moves to another account again after a long turn with background work. Every move failed with `could not keep cca job <id>: … No such file or directory`, the balancer's and `/account <name> now` alike. The plugin noted each background task when it started, and only the end of a turn that ran its Stop hook took finished ones off. A usage limit skips that hook, so every task of the turn stayed listed as running, and the move tried to keep a finished job whose folder was gone. Ended work is now taken off whenever a move is judged: by the notification Claude Code writes to the transcript as a task ends, and by the TaskStop calls, which send none.

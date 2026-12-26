@@ -12,26 +12,20 @@ accounts.tsv) writes nothing.
 """
 import json
 import os
-import re
 import sys
 import tempfile
 
-UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+# The module beside this script, also where Python is run isolated.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hook_input import is_managed, root, session_of  # noqa: E402
+
 KEPT = ('id', 'type', 'status', 'description')
-
-
-def root():
-    return os.environ.get('CCA_ROOT') or os.path.join(os.path.expanduser('~'), '.claude-shared', 'accounts')
 
 
 def tasks_of(hook_input):
     """The input's session id and its tasks, each cut to what the plugin
     reads; ValueError when it is not the shape Claude Code sends."""
-    if not isinstance(hook_input, dict):
-        raise ValueError('the hook input is not a JSON object')
-    session_id = hook_input.get('session_id')
-    if not isinstance(session_id, str) or not UUID_RE.match(session_id):
-        raise ValueError(f'session_id {session_id!r} is not a conversation id')
+    session_id = session_of(hook_input)
     if 'background_tasks' not in hook_input:
         raise ValueError('this Claude Code does not list background tasks at the end of a turn, '
                          'so /account cannot wait for them')
@@ -56,7 +50,7 @@ def write_atomic(path, text):
 
 def main():
     state = root()
-    if not os.path.isfile(os.path.join(state, 'accounts.tsv')):
+    if not is_managed(state):
         return 0
     try:
         session_id, tasks = tasks_of(json.load(sys.stdin))

@@ -1,6 +1,7 @@
 {
   "modules": ["./register.ts"],
   "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/remind-title.py\"" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/record-tasks.py\"" }] }]
   }
 }

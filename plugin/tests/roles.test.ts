@@ -1,6 +1,6 @@
 // Sessions find each other by their job: a title and a line each keeps (roles.ts).
 import { describe, expect, test } from 'claude-code/testing'
-import { MAX_LINE, MAX_TITLE, roleFile, rolesTable, routeByTitle, startReminder, titleProblem, TOOL_NAME, type Role } from '../hooks/roles'
+import { MAX_LINE, MAX_TITLE, roleFile, rolesTable, routeByTitle, titleProblem, TOOL_NAME, type Role } from '../hooks/roles'
 import type { RunningEntry } from '../hooks/survey'
 import { HOME, ROOT, SESSION, START, TERMINAL, world } from './world'
 
@@ -81,13 +81,6 @@ describe('the table after ListAgents', () => {
   test('marks a title two sessions hold, so a sender uses a name', () => {
     const roles = new Map([['s-1', role('QC')], ['s-2', role('qc')]])
     expect(rolesTable([entry(1), entry(2)], roles, 's-9', NOW).split('title held twice').length - 1).toBe(2)
-  })
-})
-
-describe('the reminder at each start', () => {
-  test('asks a session with no title to set one, and one with a title to check it', () => {
-    expect(startReminder(undefined)).toContain('call describe_session')
-    expect(startReminder(role('QC', 'reviews'))).toContain('title is "QC", and its line: reviews')
   })
 })
 

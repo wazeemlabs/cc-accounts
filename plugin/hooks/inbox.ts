@@ -93,8 +93,13 @@ const bookFile = (root: string, sessionId: string) => `${dirOf(root)}/${sessionI
 
 // Takes every unread message off this conversation's inbox, for the follow-up
 // of a move or a restart.
-// How much of the transcript's end is read for the rows that carried messages.
-export const READ_TAIL_BYTES = 8 * 1024 * 1024
+// The shell pipeline over "$f", the transcript, that prints its newest rows of
+// the kinds a delivery leaves (deliveredRows). Tool results and the request
+// log, most of a transcript, are left out, and what is left is cut below the
+// 4 MiB $.process.run returns: that cut drops the end, the newest rows, and a
+// message the conversation had read was then sent to it again.
+const DELIVERY_ROWS =
+  `grep -E '"type":"(user|attachment|queue-operation)"' "$f" | grep -vE '^[{]"type":"(api-request|call-started)|"type":"tool_result"' | tail -c 4000000`
 
 // A row of the transcript's end that carried a delivery to the conversation,
 // and when it was written.
@@ -170,7 +175,7 @@ export async function takeUnread($: EngineInterface, root: string, shared: strin
   if (unread.length === 0) return []
   const removed = await run($, ['rm', '-f', file])
   if (removed.exitCode !== 0) throw new Error(`could not empty ${file}: ${removed.stderr.trim()}`)
-  const tail = await runOnTranscript($, shared, sessionId, `tail -c ${READ_TAIL_BYTES} "$f"`)
+  const tail = await runOnTranscript($, shared, sessionId, DELIVERY_ROWS)
   // With no transcript to check, every message is passed on: a repeat is better than a loss.
   return stillUnread(unread, tail.exitCode === 0 ? deliveredRows(tail.stdout) : [])
 }

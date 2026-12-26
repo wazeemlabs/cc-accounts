@@ -329,6 +329,26 @@ describe('a move is carried out once, and the reopened conversation is told what
   })
 })
 
+describe('a session started with no built-in tools', () => {
+  test('starts and moves with nothing said of the tools it cannot have', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    w.builtIn.names = []
+    await $.session.start(START)
+    limits(w, 91)
+    await turn($, w, [])
+    await w.clock.advance(0)
+    expect(w.files.get(SWITCH)).toBe(request())
+    expect(w.logs.filter(line => line.includes('could not'))).toEqual([])
+  })
+
+  test('one that has built-in tools and cannot offer its own still says so', async ($, on) => {
+    const w = world(on, SUPERVISED)
+    w.builtIn.refuses = true
+    await $.session.start(START)
+    expect(w.logs.join('\n')).toContain('could not offer the describe_session tool')
+  })
+})
+
 describe("a session spends the room of the week that resets first", () => {
   const SOON = '1970-01-03T00:00:00Z'
 

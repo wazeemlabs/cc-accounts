@@ -90,6 +90,31 @@ describe('a switch and the cca jobs the session follows', () => {
   })
 })
 
+describe('a switch that cannot end the process', () => {
+  test('takes the keep off the jobs it kept, so stopping one later stops its work again', async ($, on) => {
+    const w = world(on, SUPERVISED, Infinity)
+    await $.session.start(START)
+    await follow($, w)
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.files.has(`${DIR}/keep`)).toBe(true)
+    await w.clock.advance(10000)
+    expect(w.logs.join('\n')).toContain('could not end this session')
+    expect(w.files.has(`${DIR}/keep`)).toBe(false)
+  })
+
+  test('in a terminal, where the followers were stopped first, leaves the jobs running', async ($, on) => {
+    const w = world(on, TERMINAL)
+    w.exit.fails = true
+    await $.session.start(START)
+    await follow($, w)
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['TaskStop b7', 'exit'])
+    expect(w.files.has(`${DIR}/keep`)).toBe(true)
+  })
+})
+
 // A turn that starts `npm test` in the background and is then cut by an API
 // error, so no Stop hook lists what still runs.
 async function cutTurn($: Engine, w: W, during: () => Promise<void> | void): Promise<void> {

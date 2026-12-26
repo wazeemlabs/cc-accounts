@@ -74,6 +74,12 @@ export async function defaultName($: EngineInterface, ctx: Context): Promise<str
   return (await $.fs.read(file)).trim() || ctx.accounts[0]?.name
 }
 
+// The built-in tools this session has, by name: none for one started with
+// `--tools ""`, which takes none from a plugin either.
+export async function builtInTools($: EngineInterface): Promise<string[]> {
+  return (await $.tool.list()).filter(tool => !tool.mcp).map(tool => tool.name)
+}
+
 // Runs a command from `/`. $.process.run starts one in the session's folder
 // by default, and a session can delete the folder it is in (a worktree it
 // removed), after which no command starts there (2026-11-06: ENOENT).
