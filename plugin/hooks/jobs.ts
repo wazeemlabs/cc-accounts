@@ -35,18 +35,26 @@ export async function jobsOf($: EngineInterface, tasks: readonly Task[]): Promis
   return jobs
 }
 
-// Leaves each job running when its follower is stopped. Throws when a keep
-// file cannot be written: stopping the follower then would stop the work.
-export async function keepJobs($: EngineInterface, jobs: Iterable<Job>): Promise<void> {
+// Leaves each job running when its follower is stopped, and returns those it
+// kept. A job removes its folder once its follower has printed its end, so
+// one without a folder has ended and has nothing to keep. Throws when the
+// keep file of one that is there cannot be written: stopping the follower
+// then would stop the work.
+export async function keepJobs($: EngineInterface, jobs: Iterable<Job>): Promise<Job[]> {
+  const kept: Job[] = []
   for (const job of jobs) {
     const made = await run($, ['touch', `${job.dir}/keep`])
-    if (made.exitCode !== 0) throw new Error(`could not keep cca job ${job.id}: ${made.stderr.trim()}`)
+    if (made.exitCode === 0) kept.push(job)
+    else if (await $.fs.exists(job.dir)) throw new Error(`could not keep cca job ${job.id}: ${made.stderr.trim()}`)
   }
+  return kept
 }
 
 // A task as the reopened conversation is told of it: a job's follower says
-// the work runs on and how to follow it again.
-export function nameStopped(task: Task, job: Job | undefined): string {
+// the work runs on and how to follow it again, or, for a job not among
+// `kept`, that it has ended and where its output is.
+export function nameStopped(task: Task, job: Job | undefined, kept: readonly Job[]): string {
   if (job === undefined) return nameTask(task)
+  if (!kept.includes(job)) return `${nameTask(task)}, which has ended (its output is in ${task.output})`
   return `${nameTask(task)}, whose work still runs as cca job ${job.id} (follow it again with a background Bash call of \`cca job attach ${job.id}\`)`
 }

@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { afterCall } from './artifacts'
-import { taskStarted, turnMark } from './background'
+import { taskStarted, taskStopped, turnMark } from './background'
 import { pagesAfter, usesBrowser } from './browser'
 import { accountCommand } from './command'
 import { balance, noteMeasure, recheck, showStatus, startOrDefault, WAIT_MS } from './balance'
@@ -368,10 +368,12 @@ export const register: Register = on => {
         state.tasks.set(task.id, task)
         await save($, state)
       }
+      const stopped = answer.isError === true ? undefined : taskStopped(e.tool, answer.result)
+      if (stopped !== undefined && state.tasks.delete(stopped)) await save($, state)
     }
     return answer
   }).catch(async ($, e, next) => {
-    $.ui.log(`could not note what a ${e.tool} call started (${describeError(next.error)}).`)
+    $.ui.log(`could not note what a ${e.tool} call started or stopped (${describeError(next.error)}).`)
     return next(e)
   })
 

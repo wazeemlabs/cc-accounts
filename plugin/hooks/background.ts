@@ -11,7 +11,12 @@
 // turn completes. A turn that ends without Stop (interrupted, or an API error
 // such as a usage limit) leaves the file as the module marked it at the
 // turn's start, and the work started meanwhile is known from the tool calls
-// that started it.
+// that started it. Which of it has ended since is known from two places: the
+// transcript, where Claude Code writes a task's notification the moment the
+// task ends (endedIn), and the TaskStop calls, which send none (taskStopped).
+// Without them a long turn cut by a usage limit left every shell it had
+// started listed as running (2026-12-27: 55 of them, nearly all finished),
+// and the session could not leave the account that had run out.
 
 // `output`: where a background shell writes, from the tool call that started
 // it (the Stop hook's list has none), which tells whether it only waits
@@ -81,6 +86,47 @@ export function taskStarted(tool: string, input: Record<string, unknown>, result
     if (taskId) task = { id: taskId, type: tool === 'Agent' ? 'remote agent' : 'workflow', description: said('description') }
   }
   return task
+}
+
+// The task a TaskStop call stopped, by id: its result names it, where the
+// call may have used an agent's name.
+export function taskStopped(tool: string, result: unknown): string | undefined {
+  return tool === 'TaskStop' && isObject(result) && typeof result.task_id === 'string' ? result.task_id : undefined
+}
+
+// A task's notification as Claude Code composes it, up to its status. The
+// text it carries (a summary, an agent's report) comes after that; a
+// monitor's event has no status, and the monitor runs on.
+const NOTIFICATION = /^<task-notification>\s*<task-id>([^<]+)<\/task-id>\s*(?:<([a-z-]+)>[^<]*<\/\2>\s*)*<status>(\w+)<\/status>/
+const ENDS = new Set(['completed', 'failed', 'stopped', 'killed'])
+
+// The ids of the tasks whose end `rows`, lines of the transcript, record:
+// each is a `queue-operation` row holding the notification, written as the
+// task ends, also while no turn runs or can.
+export function endedIn(rows: string): Set<string> {
+  const ended = new Set<string>()
+  for (const line of rows.split('\n')) {
+    let row: unknown
+    try {
+      row = JSON.parse(line)
+    } catch {
+      // The empty last line, or a row the read cut: not one to go by.
+      continue
+    }
+    if (!isObject(row) || row.type !== 'queue-operation' || typeof row.content !== 'string') continue
+    const match = NOTIFICATION.exec(row.content)
+    if (match?.[1] !== undefined && ENDS.has(match[3] ?? '')) ended.add(match[1])
+  }
+  return ended
+}
+
+// The shell pipeline over "$f", the transcript, that prints the rows naming
+// one of `ids`; undefined where none is an id Claude Code gives. A
+// transcript with no such row is no failure.
+export function endRowsCommand(ids: readonly string[]): string | undefined {
+  const named = ids.filter(id => /^[\w-]+$/.test(id)).map(id => `-e '<task-id>${id}</task-id>'`)
+  if (named.length === 0) return undefined
+  return `grep -F '"type":"queue-operation"' "$f" | { grep -F ${named.join(' ')} || [ $? -eq 1 ]; }`
 }
 
 // A watch: work that only waits for or reports on something else (a Monitor

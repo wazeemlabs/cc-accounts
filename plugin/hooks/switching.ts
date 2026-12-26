@@ -4,12 +4,12 @@
 // switch waits for the turn to end and the work to finish unless forced.
 import type { EngineInterface } from 'claude-code'
 import { elsewhere, isLostWatch, readNotes } from './artifacts'
-import { describeTasks, describeWatches, ENDED_AGENT, isWatch, nameTask, parseRecord, working, type Task } from './background'
+import { describeTasks, describeWatches, ENDED_AGENT, endedIn, endRowsCommand, isWatch, nameTask, parseRecord, working, type Task } from './background'
 import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
 import { takeUnread } from './inbox'
 import { restoreAndTell, saveCrons } from './crons'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
-import { context, describeError, record, run, type Context } from './context'
+import { context, describeError, record, run, runOnTranscript, type Context } from './context'
 import { keptFile, writeKept } from './keep'
 import { save } from './saved'
 import { ownContext, ownReading } from './survey'
@@ -145,10 +145,29 @@ export function describeEnding(wait: Wait): string {
   return parts.filter(part => part !== '').join(' and ')
 }
 
+// Takes the tasks that have ended since they were listed off the session's
+// work, as the transcript records their ends. Not subagents: one that ended
+// can be sent on again, and the agent list says which run. Where the
+// transcript cannot be read, what was known stands.
+async function dropEnded($: EngineInterface, state: SwitchState): Promise<void> {
+  const command = endRowsCommand([...state.tasks.values()].filter(task => task.type !== 'subagent').map(task => task.id))
+  if (command === undefined) return
+  const ctx = await context($)
+  if (ctx === undefined) return
+  try {
+    const { exitCode, stdout, stderr } = await runOnTranscript($, ctx.shared, await $.session.id(), command)
+    if (exitCode !== 0 || stderr.trim() !== '') throw new Error(stderr.trim() || `exit ${exitCode}`)
+    for (const id of endedIn(stdout)) state.tasks.delete(id)
+  } catch (error) {
+    $.ui.log(`could not read which background work has ended (${describeError(error)}).`)
+  }
+}
+
 // The work a switch would stop now. The agent list is live; shells, monitors
 // and workflows are as the last turn's Stop hook listed them, with the ones
-// tool calls started since.
+// tool calls started since, less those that have ended.
 export async function waitingFor($: EngineInterface, state: SwitchState): Promise<Wait> {
+  await dropEnded($, state)
   for (const agent of await $.agent.list()) {
     if (ENDED_AGENT.has(agent.status)) state.tasks.delete(agent.id)
     else if (agent.status !== 'idle' && !state.tasks.has(agent.id)) {
@@ -378,7 +397,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
     const jobs = await jobsOf($, all)
     kept = [...jobs.values()]
     try {
-      await keepJobs($, kept)
+      kept = await keepJobs($, kept)
     } catch (error) {
       // A job that cannot be kept would stop with its follower. A move
       // nothing forced waits for it as for any work, and each turn's end
@@ -391,7 +410,7 @@ export async function carryOut($: EngineInterface, state: SwitchState): Promise<
       $.ui.log(`the switch to ${target} waits: ${describeError(error)}.`)
       return
     }
-    const stopped = named.filter(task => !isLostWatch(task.description, left)).map(task => nameStopped(task, jobs.get(task.id)))
+    const stopped = named.filter(task => !isLostWatch(task.description, left)).map(task => nameStopped(task, jobs.get(task.id), kept))
     // Only /exit asks about running work; the signals that end a stream
     // session do not, and a stream switch that cannot end the process runs on
     // with its work.

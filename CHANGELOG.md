@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.4 (2026-12-27)
+
+- A session cut off by a usage limit moves to another account again after a long turn with background work. Every move failed with `could not keep cca job <id>: … No such file or directory`, the balancer's and `/account <name> now` alike. The plugin noted each background task when it started, and only the end of a turn that ran its Stop hook took finished ones off. A usage limit skips that hook, so every task of the turn stayed listed as running, and the move tried to keep a finished job whose folder was gone. Ended work is now taken off whenever a move is judged: by the notification Claude Code writes to the transcript as a task ends, and by the TaskStop calls, which send none.
+- `/account <name>` no longer waits for work that has already ended, nor counts it in what it stops or keeps.
+- A job that ends in the moment before a move keeps it does not stop the move. The reopened conversation is told that it ended and where its output is.
+
 ## 0.48.3 (2026-12-25)
 
 - A restart after compaction waits while the conversation has a page open in a Playwright MCP browser. The server closes a session's pages when its process ends, so a restart closed a filled-in form that waited for the person's yes. The session restarts at the end of the turn in which its last tab is closed (`browser_tabs` close, or `browser_close`).

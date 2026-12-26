@@ -202,6 +202,7 @@ describe('a session restarts after its compaction', () => {
     await startServer($, w)
     const dir = '/Users/me/.claude-shared/accounts/jobs/20261210-1-ab12'
     w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\nmake ci output\n`)
+    w.files.set(`${dir}/pid`, '4242\n')
     w.mtimes.set(SERVER_OUT, w.clock.now())
     w.cpu.tables.push(table('0:00.10', '/usr/bin/perl /Users/me/.local/share/cc-accounts/libexec/cca-job run make ci'))
     await $.session.compact({ trigger: 'manual', messages })
@@ -220,6 +221,7 @@ describe('a session restarts after its compaction', () => {
     const dir = '/locked/jobs/20261210-1-ab12'
     w.failWrites.add('/locked/')
     w.files.set(SERVER_OUT, `cca job 20261210-1-ab12 ${dir}\n`)
+    w.files.set(`${dir}/pid`, '4242\n')
     w.mtimes.set(SERVER_OUT, w.clock.now())
     w.cpu.tables.push(table('0:00.10', '/usr/bin/perl /Users/me/.local/share/cc-accounts/libexec/cca-job run make ci'))
     await $.session.compact({ trigger: 'manual', messages })

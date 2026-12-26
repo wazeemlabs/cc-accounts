@@ -366,6 +366,8 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
     if (e.argv[0] === 'touch') {
       const file = e.argv[1] ?? ''
       if ([...failWrites].some(prefix => file.startsWith(prefix))) return done(1, `touch: ${file}: Permission denied`)
+      const folderOf = file.slice(0, file.lastIndexOf('/') + 1)
+      if (![...files.keys()].some(path => path.startsWith(folderOf))) return done(1, `touch: ${file}: No such file or directory`)
       files.set(file, files.get(file) ?? '')
       return done(0)
     }
@@ -424,6 +426,13 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
         value: { exitCode: 0, stdout: end.slice(0, limit), stderr: '', isStdoutTruncated: end.length > limit, isStderrTruncated: false },
       }
     }
+    if (e.argv[0] === '/bin/sh' && (e.argv[2] ?? '').includes('queue-operation')) {
+      // The transcript's rows on the ends of the tasks asked for (background.ts).
+      if (transcript.tail === null) return done(1, `no transcript of ${SESSION}`)
+      const asked = [...(e.argv[2] ?? '').matchAll(/<task-id>[^<]+<\/task-id>/g)].map(match => match[0])
+      const rows = transcript.tail.split('\n').filter(row => row.includes('"type":"queue-operation"') && asked.some(tag => row.includes(tag)))
+      return { value: { exitCode: 0, stdout: rows.map(row => `${row}\n`).join(''), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (e.argv[0] === '/bin/sh') {
       return { value: { exitCode: 0, stdout: `${SELF}\n ${PARENT}\n`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
@@ -477,6 +486,14 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
 // The API-error row Claude Code appends to the transcript when `error` ends a turn.
 export function apiError(error: string): string {
   return `${JSON.stringify({ type: 'assistant', isApiErrorMessage: true, error, message: { role: 'assistant', content: [] } })}\n`
+}
+
+// The row Claude Code appends to the transcript the moment a background task
+// ends, whether or not a turn runs; without `status`, a monitor's event.
+export function taskNote(id: string, status: string | undefined, operation = 'enqueue'): string {
+  const said = status === undefined ? '<summary>Monitor event</summary>' : `<status>${status}</status>\n<summary>Background command "x" ${status}</summary>`
+  const content = `<task-notification>\n<task-id>${id}</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>${TASKS}/${id}.output</output-file>\n${said}\n</task-notification>`
+  return `${JSON.stringify({ type: 'queue-operation', operation, timestamp: '2026-12-26T19:00:40.209Z', sessionId: SESSION, content })}\n`
 }
 
 // The session holds these wakeups, as CronList lists them.
