@@ -2,6 +2,10 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.48.6 (2026-12-29)
+
+- A terminal session that hangs while it quits for a move or a restart no longer holds its tab for good. Claude Code had printed "Resume this session with" and left the session list, but its process never ended, so cca waited for ever and other sessions could not reach the conversation. It happens when macOS's `fseventsd` is stuck, as after an external disk goes away: Claude Code waits for it to close its file watches. The plugin now starts a guard as the session ends: a process still there after 30 seconds gets SIGTERM, and SIGKILL 5 seconds later, and cca reopens the conversation. An `/exit` that still asks something is not cut.
+
 ## 0.48.5 (2026-12-27)
 
 - `cca job stop` no longer risks stopping another program. A restart of the computer ends a job without its end being written, and its pid can then belong to anything. A job now counts as running only while a process of its own is there. `cca job list` had shown such a job as running.

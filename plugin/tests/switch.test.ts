@@ -194,6 +194,25 @@ describe('/account waits for the work a switch would stop', () => {
     expect(w.ran).toEqual(['TaskStop m9', 'exit'])
   })
 
+  test('a terminal session that quits for a switch is guarded against a hang on its way out', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.command.run(run('2'))
+    await w.clock.advance(0)
+    expect(w.ran).toEqual(['exit'])
+    await $.session.end({ reason: 'prompt_input_exit', sessionId: SESSION } as never)
+    expect(w.ran).toEqual(['exit', `end_guard.py ${SELF}`])
+  })
+
+  test('nothing guards the end of a session no switch waits for, nor /clear and /resume, which end no process', async ($, on) => {
+    const w = world(on, TERMINAL)
+    await $.session.start(START)
+    await $.session.end({ reason: 'prompt_input_exit', sessionId: SESSION } as never)
+    w.files.set(SWITCH, `2 ${SESSION}\n`)
+    await $.session.end({ reason: 'clear', sessionId: SESSION } as never)
+    expect(w.ran).toEqual([])
+  })
+
   test('a forced switch in a terminal stops the work and the watches through Claude Code before /exit', async ($, on) => {
     const w = world(on, TERMINAL)
     await $.session.start(START)

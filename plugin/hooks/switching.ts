@@ -9,7 +9,7 @@ import { jobsOf, keepJobs, nameStopped, type Job } from './jobs'
 import { takeUnread } from './inbox'
 import { restoreAndTell, saveCrons } from './crons'
 import { accountStatus, followUpText, type Move, type Stop } from './usage'
-import { context, describeError, record, run, runOnTranscript, type Context } from './context'
+import { context, describeError, exitOf, processIds, record, run, runOnTranscript, type Context } from './context'
 import { keptFile, writeKept } from './keep'
 import { save } from './saved'
 import { ownContext, ownReading } from './survey'
@@ -287,6 +287,24 @@ async function withdraw($: EngineInterface, exit: Exit): Promise<void> {
   if (exit.supervisor === undefined) return
   const told = await run($, ['kill', '-USR1', exit.supervisor])
   if (told.exitCode !== 0) throw new Error(`could not tell cca-stream ${exit.supervisor}: ${told.stderr.trim()}`)
+}
+
+// As a terminal session ends: when a request waits for cca to reopen it, a
+// process that then hangs on its way out is ended from outside
+// (end_guard.py). Started here and not with /exit, because `session.end` comes
+// once Claude Code quits for certain: an /exit that still asks the person
+// something is never cut. Never rejects.
+export async function guardEnd($: EngineInterface, sessionId: string): Promise<void> {
+  try {
+    const exit = await exitOf($, sessionId)
+    if (exit?.kind !== 'terminal' || !(await $.fs.exists(exit.switchFile))) return
+    const ids = await processIds($)
+    if (ids === undefined) throw new Error('could not read this process id')
+    const { exitCode, stderr } = await run($, ['python3', '-I', `${$.plugin.root}/hooks/end_guard.py`, ids.self])
+    if (exitCode !== 0) throw new Error(stderr.trim() || `exit ${exitCode}`)
+  } catch (error) {
+    $.ui.log(`nothing ends this process if it hangs while it quits (${describeError(error)}).`, { to: 'debug' })
+  }
 }
 
 // Ends this process for `pending`; `move` is what the reopened conversation

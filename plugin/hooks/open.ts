@@ -61,7 +61,7 @@ export function openFile(root: string, sessionId: string): string {
 // the plugin's removal, asked for it. `other` is the one that is left.
 const LEFT_SCREEN: ReadonlySet<SessionEndReason> = new Set(['prompt_input_exit', 'logout', 'clear', 'resume', 'unload'])
 // Of those, the ones the process ends with.
-const LEFT_PROCESS: ReadonlySet<SessionEndReason> = new Set(['prompt_input_exit', 'logout'])
+export const LEFT_PROCESS: ReadonlySet<SessionEndReason> = new Set(['prompt_input_exit', 'logout'])
 
 // `ttys003  Wed Dec 23 18:51:36 2026`: the terminal and the start time.
 export function parseSelf(text: string): { tty: string; started: string } | undefined {

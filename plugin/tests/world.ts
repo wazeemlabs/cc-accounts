@@ -342,6 +342,10 @@ export function world(on: On, env: Record<string, string>, signalsToDie = 1) {
       ran.push('open_sessions.py')
       return done(0)
     }
+    if (e.argv[0] === 'python3' && (e.argv[2] ?? '').endsWith('/end_guard.py')) {
+      ran.push(`end_guard.py ${e.argv[3]}`)
+      return done(0)
+    }
     if (e.argv[0] === 'env' && e.argv[1] === 'CCA_PROBE=1' && (e.argv[2] ?? '').endsWith('/bin/cca')) {
       // A probe of an account (probe.ts): the run saves the reading its
       // reply carried, here what a test said the account answers.

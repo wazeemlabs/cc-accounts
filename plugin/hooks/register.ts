@@ -11,7 +11,7 @@ import { forgetRefused, noteRefused, PARKED_ALLOWED, parkedFile, parkedNow, WAKE
 import { registerImages } from './images'
 import { registerWrap } from './wrap'
 import { endInbox, newQueue, pruneInboxes, registerInbox } from './inbox'
-import { endOpen, followOpen, newOpen, noteOpen } from './open'
+import { endOpen, followOpen, LEFT_PROCESS, newOpen, noteOpen } from './open'
 import { forgetHandover, idleForHandover, newHandover, registerOwn } from './own'
 import { registerRoles, startRoles } from './roles'
 import { checkFork } from './forks'
@@ -20,7 +20,7 @@ import { prune } from './prune'
 import { afterRefresh, newRefresh, refreshIfDue, registerRefresh } from './refresh'
 import { restoreAndTell } from './crons'
 import { restore, save } from './saved'
-import { carryOut, newState, readRecord, recordFile } from './switching'
+import { carryOut, guardEnd, newState, readRecord, recordFile } from './switching'
 import { parkedText, type ProjectBudget } from './budgets'
 import { recordCalibration, recordSpend, weightedTokens } from './spend'
 import { ownReading } from './survey'
@@ -299,9 +299,10 @@ export const register: Register = on => {
     return result
   })
 
-  // First what the next process reads, then the engine's own end: the whole
-  // chain shares one short bound.
+  // First the guard against a hang and what the next process reads, then the
+  // engine's own end: the whole chain shares one short bound.
   on('session.end', async ($, e, next) => {
+    if (LEFT_PROCESS.has(e.reason)) await guardEnd($, e.sessionId)
     await endOpen($, open, e.sessionId, e.reason)
     const result = await next(e)
     await endInbox($, inbox)
