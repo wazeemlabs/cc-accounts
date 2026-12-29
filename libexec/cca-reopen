@@ -10,9 +10,14 @@ left (/exit) or that runs somewhere is in none (plugin/hooks/open.ts).
 With --continue, a session cut off in a turn or its background work is told to go on;
 otherwise it waits, as the others do, for its person.
 
+Only sessions of the folder it is run in, and of the folders inside it, count:
+in a project it brings back that project's, in the home folder everyone's.
+
 Ghostty opens the tabs, through its AppleScript. A tab that is still there, as
 after a restart, when Ghostty restores its windows with a new shell in each, is
-used instead of a new one. For sessions of another
+used instead of a new one. Where the front window of the set is gone, its tabs
+open in the window the command was typed in, the first of them in that very tab,
+so no window with an empty shell is left beside it. For sessions of another
 terminal it prints the command that reopens each.
 """
 import argparse
@@ -27,7 +32,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), 'plugin', 'hooks'))
-from open_sessions import START_SLACK, UUID, places, processes, read_json, records, runs, start_seconds, write_json  # noqa: E402
+from open_sessions import LAYOUT, START_SLACK, UUID, parse_layout, places, processes, read_json, records, runs, start_seconds, write_json  # noqa: E402
 
 # Windows closed one after another, each with its question whether to close
 # it, are one set: a longer gap between two sessions' ends starts another.
@@ -42,14 +47,10 @@ OPENING_SECONDS = 120
 LISTED = 10
 MODE = re.compile(r'^[A-Za-z]+$')
 SHELLS = {'zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'nu'}
-# `window <id>`, a line per window, then `<pid of what runs in front>
-# <terminal id>`, a line per terminal.
+# `<pid of what runs in front> <terminal id>`, a line per terminal.
 TERMINALS = '''
 tell application "Ghostty"
   set out to ""
-  repeat with windowId in (get id of windows)
-    set out to out & "window " & windowId & linefeed
-  end repeat
   set ids to id of terminals
   set pids to pid of terminals
   repeat with n from 1 to count of ids
@@ -174,14 +175,24 @@ def windows_of(closed):
     return ordered
 
 
-def command(record, cca, go_on=False):
+def inside(record, folder):
+    """Whether the conversation belongs to `folder` or one below it."""
+    path = os.path.realpath(record['cwd'])
+    return os.path.commonpath([path, folder]) == folder
+
+
+def words_of(record, cca, go_on=False):
     words = [cca, 'run', '--resume', record['sessionId']]
     mode = record.get('mode')
     if isinstance(mode, str) and MODE.match(mode):
         words += ['--permission-mode', mode]
     if go_on and record['cut']:
         words.append(GO_ON)
-    return shlex.join(words)
+    return words
+
+
+def command(record, cca, go_on=False):
+    return shlex.join(words_of(record, cca, go_on))
 
 
 def quoted(text):
@@ -199,26 +210,62 @@ def at_prompt(words):
 
 
 def ghostty_now():
-    """The ids of Ghostty's windows, and of its terminals that sit at a
-    shell's prompt. None of either when it does not answer: opening the tabs
+    """Where Ghostty's terminals are, by tty, and the ids of those that sit at
+    a shell's prompt. None of either when it does not answer: opening the tabs
     then says why."""
+    layout = parse_layout(subprocess.run(['osascript', '-e', LAYOUT], capture_output=True, text=True).stdout)
     done = subprocess.run(['osascript', '-e', TERMINALS], capture_output=True, text=True)
-    windows, pids = set(), {}
+    pids = {}
     for line in done.stdout.splitlines():
-        first, _, ident = line.partition(' ')
-        if first == 'window':
-            windows.add(ident)
-        elif first.isdigit() and ident:
-            pids[int(first)] = ident
+        pid, _, ident = line.partition(' ')
+        if pid.isdigit() and ident:
+            pids[int(pid)] = ident
     if not pids:
-        return windows, set()
+        return layout, set()
     listed = subprocess.run(['ps', '-o', 'pid=,args=', '-p', ','.join(map(str, pids))], capture_output=True, text=True).stdout
     found = set()
     for line in listed.splitlines():
         pid, *words = line.split()
         if at_prompt(words):
             found.add(pids[int(pid)])
-    return windows, found
+    return layout, found
+
+
+def own_tty():
+    """The terminal this command was typed in; None when it runs in none."""
+    for stream in (0, 1, 2):
+        try:
+            return os.path.basename(os.ttyname(stream))
+        except OSError:
+            # That stream goes to a pipe or a file; another may not.
+            continue
+    return None
+
+
+def still_open(closed, layout):
+    """{the id a window of the set had: its id now}, the windows that are
+    there. Ghostty restores its terminals
+    after a restart under their own ids, while a window's can be new, so a
+    window is also known by a terminal in it."""
+    windows = {place['window'] for place in layout.values()}
+    held = {place['terminal']: place['window'] for place in layout.values()}
+    found = {}
+    for place in (record['place'] for record in closed if record['place']):
+        if place.get('window') in windows:
+            found[place['window']] = place['window']
+        elif place.get('terminal') in held:
+            found.setdefault(place.get('window'), held[place['terminal']])
+    return found
+
+
+def target(window, windows, there, here):
+    """The id of the open window the tabs go into, or None for a new one: the
+    one they were in where it is still there, else, for the front window, the
+    one the command was typed in."""
+    ident = (window[0][0]['place'] or {}).get('window')
+    if ident in there:
+        return there[ident]
+    return here['window'] if here and window is windows[-1] else None
 
 
 def typed(record, cca, env, go_on):
@@ -229,13 +276,16 @@ def typed(record, cca, env, go_on):
             'send key "u" modifiers "control" to s', f'input text {quoted(line)} to s', 'send key "enter" to s']
 
 
-def script(windows, cca, env, go_on=False, still=(), there=()):
+def script(windows, cca, env, go_on=False, still=(), there=None, here=None, own=None):
     """The AppleScript that opens `windows`, and first types into the tabs of
     the sessions in `still`, which are there. The command is typed into the
     tab's own shell, as the person would, so the shell is there after /exit.
-    A window in `there` is still open: its tabs go back into it. It returns
+    `target` says which open window a window's tabs go into. The conversation
+    `own` starts in the tab the command was typed in, once this script is done
+    (main), so nothing is typed or opened for it here. It returns
     the conversations it opened, a line each, and `error <why>` where it
     stopped: what is open by then must not be opened again."""
+    there = there or {}
     lines = ['tell application "Ghostty"', 'set out to ""', 'try', 'activate']
 
     def opened(record):
@@ -244,12 +294,19 @@ def script(windows, cca, env, go_on=False, still=(), there=()):
     for record in still:
         lines += typed(record, cca, env, go_on)
         opened(record)
+    if own and not any(own is record for window in windows for tab in window for record in tab):
+        opened(own)
     for window in windows:
-        ident = (window[0][0]['place'] or {}).get('window')
-        if ident in there:
+        ident = target(window, windows, there, here)
+        if ident is not None:
             lines.append(f'set w to first window whose id is {quoted(ident)}')
         for number, tab in enumerate(window, 1):
             for pane, record in enumerate(tab):
+                if record is own:
+                    lines += [f'set t to first tab of w whose id is {quoted(here["tab"])}',
+                              f'set s to first terminal whose id is {quoted(here["terminal"])}', 'set f to t']
+                    opened(record)
+                    continue
                 fields = [f'initial working directory:{quoted(record["cwd"])}',
                           f'initial input:{quoted(command(record, cca, go_on) + chr(10))}']
                 if env:
@@ -257,7 +314,7 @@ def script(windows, cca, env, go_on=False, still=(), there=()):
                 lines.append('set c to new surface configuration from {' + ', '.join(fields) + '}')
                 if pane > 0:
                     lines.append('set s to split s direction right with configuration c')
-                elif number == 1 and ident not in there:
+                elif number == 1 and ident is None:
                     lines += ['set w to new window with configuration c', 'set t to tab 1 of w', 'set s to terminal 1 of t']
                 else:
                     lines += ['set t to new tab in w with configuration c', 'set s to terminal 1 of t']
@@ -283,6 +340,12 @@ def ago(seconds):
 
 def plural(count, noun):
     return f'{count} {noun}{"" if count == 1 else "s"}'
+
+
+def elsewhere_text(count):
+    if count == 1:
+        return '1 closed session of another folder is left as it is: run cca reopen in its folder, or in your home folder for all.'
+    return f'{count} closed sessions of other folders are left as they are: run cca reopen in their folder, or in your home folder for all.'
 
 
 def title(root, record):
@@ -355,18 +418,30 @@ def run_script(text):
     return {line for line in lines if UUID.match(line)}, ' '.join(why)
 
 
-def reopen(closed, args, env, seated, there):
-    """Opens the set; whether every session in it could be."""
+def reopen(closed, args, env, seated, layout, here):
+    """Opens the set. Whether every session in it could be, and the one that is
+    to start in the tab the command was typed in, if any."""
     gone = [record for record in closed if not os.path.isdir(record['cwd'])]
     for record in gone:
         print(f'cca: {title(args.root, record)} is left out: its folder {record["cwd"]} is gone', file=sys.stderr)
     ghostty = [record for record in closed if on_ghostty(record)]
     others = [record for record in closed if record not in gone and record not in ghostty]
-    why = ''
+    why, own = '', None
     if ghostty:
         still = [record for record in ghostty if record['sessionId'] in seated]
-        new = [record for record in ghostty if record['sessionId'] not in seated]
-        opened, why = run_script(script(windows_of(new), args.cca, env, args.go_on, still, there))
+        # What ran in the tab the command was typed in goes back there; the
+        # last of them, where there were several.
+        ran_here = [record for record in ghostty if here and (record['place'] or {}).get('terminal') == here['terminal']]
+        own = max(ran_here, key=lambda record: (record['closed'], record['at']), default=None)
+        windows = windows_of([record for record in ghostty if record['sessionId'] not in seated and record is not own])
+        there = still_open(ghostty, layout)
+        # Else the first tab of the front window starts there when the window
+        # opens here. A split tab is left alone: its other panes are in use.
+        if own is None and windows and here and here['alone'] and target(windows[-1], windows, there, here) == here['window']:
+            own = windows[-1][0][0]
+        opened, why = run_script(script(windows, args.cca, env, args.go_on, still, there, here, own))
+        if own and own['sessionId'] not in opened:
+            own = None
         for record in ghostty:
             if record['sessionId'] not in opened:
                 others.append(record)
@@ -379,7 +454,17 @@ def reopen(closed, args, env, seated, there):
         print('Run each of these in a tab of its own:')
         for record in others:
             print(f'  cd {shlex.quote(record["cwd"])} && {command(record, args.cca, args.go_on)}')
-    return not why and not gone
+    return not why and not gone, own
+
+
+def start_here(record, args, env):
+    """Turns this process into the conversation, in the tab the command was
+    typed in: its shell comes back after /exit, as in the other tabs."""
+    words = words_of(record, args.cca, args.go_on)
+    sys.stdout.flush()
+    os.chdir(record['cwd'])
+    os.environ.update(value.split('=', 1) for value in env)
+    os.execv(words[0], words)
 
 
 def main():
@@ -393,9 +478,21 @@ def main():
     which = args.which[0] if args.which else '1'
     if len(args.which) > 1 or not (which in ('list', 'all') or which.isdigit()):
         sys.exit('usage: cca reopen [--continue] [list | all | <number from the list>]')
+    try:
+        folder = os.path.realpath(os.getcwd())
+    except FileNotFoundError:
+        sys.exit('cca: the folder this terminal is in is gone; cd to another and run cca reopen there')
     now = time.time()
-    sets = closed_sets(args.root, args.shared, now, boot_seconds(), processes())
+    # Grouped before the other folders' are left out: a window's sets do not
+    # depend on where the command is run.
+    whole = closed_sets(args.root, args.shared, now, boot_seconds(), processes())
+    parted = [([record for record in closed if inside(record, folder)], closed) for closed in whole]
+    sets = [mine for mine, _ in parted if mine]
+    elsewhere = sum(len(closed) - len(mine) for mine, closed in parted)
     if not sets:
+        if elsewhere:
+            print(f'Nothing to reopen in {folder}. {elsewhere_text(elsewhere)}')
+            return
         print('Nothing to reopen: every terminal session on record still runs, is opening now, or was left with /exit.')
         return
     if which == 'list':
@@ -403,6 +500,8 @@ def main():
             print('\n'.join([f'{number}. {headline(closed, now)}', *describe(args.root, closed)]))
         if len(sets) > LISTED:
             print(f'and {len(sets) - LISTED} older')
+        if elsewhere:
+            print(f'\n{elsewhere_text(elsewhere)}')
         print('\ncca reopen opens 1, cca reopen <number> another, cca reopen all every one of the last day.')
         return
     if which != 'all' and not 1 <= int(which) <= len(sets):
@@ -419,13 +518,24 @@ def main():
     env = [] if (args.shared, args.root) == (home, home / 'accounts') else [f'CCA_SHARED={args.shared}', f'CCA_ROOT={args.root}']
     complete = True
     every = [record for closed in chosen for record in closed if on_ghostty(record)]
-    there, waiting = ghostty_now() if every else (set(), set())
+    layout, waiting = ghostty_now() if every else ({}, set())
+    here = layout.get(own_tty())
+    if here:
+        here = {**here, 'alone': sum(place['tab'] == here['tab'] for place in layout.values()) == 1}
     seated = seats(every, waiting)
+    own = None
     for closed in chosen:
         print('\n'.join([f'Reopening {headline(closed, now)}:', *describe(args.root, closed)]), flush=True)
-        complete = reopen(closed, args, env, seated, there) and complete
+        # The newest set opens last, in front: it takes the window and the tab
+        # the command was typed in.
+        opened, own = reopen(closed, args, env, seated, layout, here if closed is chosen[-1] else None)
+        complete = opened and complete
     if not args.go_on and any(record['cut'] for closed in chosen for record in closed):
         print('The ones that were cut off wait for you: tell them to go on, or use cca reopen --continue next time.')
+    if elsewhere:
+        print(elsewhere_text(elsewhere))
+    if own:
+        start_here(own, args, env)
     if not complete:
         sys.exit(1)
 

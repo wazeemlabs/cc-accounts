@@ -589,7 +589,9 @@ echo '{}' > "$HOME/.claude-shared/projects/-work/$ID.jsonl"
 printf '{"sessionId":"%s","pid":999999,"started":"Wed Dec 23 18:51:36 2026","tty":"ttys001","cwd":"%s","term":"iTerm.app","name":"Case reader","mode":"plan","at":1}' \
   "$ID" "$HOME/work" > "$CCA_ROOT/open/$ID.json"
 check "reopen names a session whose terminal closed, and the command that brings it back" \
-  "cd $HOME/work && $(cd "$(dirname "$CCA")" && pwd -P)/cca run --resume $ID --permission-mode plan" "$("$CCA" reopen | sed -n 's/^  cd/cd/p')"
+  "cd $HOME/work && $(cd "$(dirname "$CCA")" && pwd -P)/cca run --resume $ID --permission-mode plan" "$(cd "$HOME/work" && "$CCA" reopen | sed -n 's/^  cd/cd/p')"
+check "reopen in another project's folder leaves it closed and says so" "1 closed session of another folder is left as it is" \
+  "$(cd "$CCA_ROOT" && "$CCA" reopen | sed -n 's/.*\(1 closed session.*as it is\).*/\1/p')"
 check "reopen is a command, so no account takes its name" "cca: 'reopen' is a cca command" "$("$CCA" add reopen 2>&1)"
 "$CCA" reopen nonsense 2>/dev/null
 check "reopen refuses a word it does not know" "1" "$?"

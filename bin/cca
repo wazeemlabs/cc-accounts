@@ -22,9 +22,10 @@
 #                              start (what `claude` runs after init)
 #   cca which [claude args]    the account `cca run` would pick, starting nothing
 #   cca reopen [--continue] [list | all | <number>]
-#                              reopen the terminal sessions whose windows were
-#                              closed, or that a restart ended, each in the
-#                              window and tab it was in (Ghostty on macOS);
+#                              reopen the terminal sessions of this folder and
+#                              those inside it whose windows were closed, or
+#                              that a restart ended, in the windows and tabs
+#                              they were in (Ghostty on macOS);
 #                              --continue tells those cut off to go on
 #   cca uninstall              undo init's shell, settings and VS Code changes
 #   cca spend <model> <input> <output> <cache_read> <cache_write> --project <folder> --account <name or email>

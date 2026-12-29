@@ -2,6 +2,12 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.49.0 (2026-12-29)
+
+- `cca reopen` brings back the sessions of the folder you run it in and of the folders inside it. In a project's folder it opens that project's alone, in your home folder every one, and `list`, `all` and the numbers follow the same rule. It opened every project's sessions wherever it was run. It says how many of other folders it leaves.
+- When the window the sessions were in is gone, their tabs open in the window you typed the command in, and the first of them starts in that same tab. They opened in a new window and left yours beside it with an empty shell. The set's other windows open as they were.
+- Typed in a tab Ghostty restored after a restart, the command brings back the session that ran in that tab. It opened it in another one.
+
 ## 0.48.6 (2026-12-29)
 
 - A terminal session that hangs while it quits for a move or a restart no longer holds its tab for good. Claude Code had printed "Resume this session with" and left the session list, but its process never ended, so cca waited for ever and other sessions could not reach the conversation. It happens when macOS's `fseventsd` is stuck, as after an external disk goes away: Claude Code waits for it to close its file watches. The plugin now starts a guard as the session ends: a process still there after 30 seconds gets SIGTERM, and SIGKILL 5 seconds later, and cca reopens the conversation. An `/exit` that still asks something is not cut.

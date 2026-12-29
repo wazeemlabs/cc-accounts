@@ -69,19 +69,27 @@ class World(unittest.TestCase):
         found = reopen.closed_sets(self.root, self.shared, NOW, boot, running or {})
         return [[int(record['sessionId'][-12:]) for record in closed] for closed in found]
 
-    def run_main(self, *args, returncode=0, boot=NOW - 100_000, running=None, terminals=None, windows=(), stops_after=None):
+    def run_main(self, *args, returncode=0, boot=NOW - 100_000, running=None, terminals=None, layout=None, tty=None, folder=None, stops_after=None):
         """What the command prints, its exit status and the AppleScripts it ran.
-        Ghostty opens every tab it is asked for, or stops after some."""
-        scripts = []
+        Ghostty opens every tab it is asked for, or stops after some. `layout`
+        is where its terminals are, by tty, and `tty` the one the command is
+        typed in; what then starts there is left in `self.started`."""
+        scripts, self.started = [], None
+
+        def execv(path, words):
+            self.started = (path, words, os.getcwd())
 
         def osascript(argv, **_):
             if argv[0] == 'ps' and '-axww' in argv:
                 return subprocess.CompletedProcess(argv, 0, '/opt/cca run\n', '')
             if argv[0] == 'ps':
                 return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid:>5} {args}\n' for pid, (_, args) in terminals.items()), '')
+            if argv[2] == open_sessions.LAYOUT:
+                return subprocess.CompletedProcess(argv, 0, ''.join('\t'.join(map(str, (
+                    p['window'], p['windowAt'], p['tab'], p['index'], str(p['shown']).lower(), p['pane'], f'/dev/{name}', p['terminal'], p['given'],
+                ))) + '\n' for name, p in (layout or {}).items()), '')
             if argv[2] == reopen.TERMINALS:
-                return subprocess.CompletedProcess(argv, 0, ''.join(f'window {window}\n' for window in windows)
-                                                   + ''.join(f'{pid} {t}\n' for pid, (t, _) in (terminals or {}).items()), '')
+                return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid} {t}\n' for pid, (t, _) in (terminals or {}).items()), '')
             scripts.append(argv[2])
             if returncode:
                 return subprocess.CompletedProcess(argv, returncode, '', 'not allowed')
@@ -89,14 +97,19 @@ class World(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, '\n'.join([*opened, *(['error no such window'] if stops_after is not None else [])]), '')
 
         out, err, status = io.StringIO(), io.StringIO(), 0
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(folder or self.work.parent)
         with mock.patch.object(sys, 'argv', ['cca-reopen', '--root', str(self.root), '--shared', str(self.shared), '--cca', '/opt/cca', *args]), \
                 mock.patch.object(reopen, 'boot_seconds', lambda: boot), mock.patch.object(reopen, 'processes', lambda: running or {}), \
                 mock.patch.object(reopen.time, 'time', lambda: NOW), mock.patch.object(reopen.sys, 'platform', 'darwin'), \
-                mock.patch.object(reopen.subprocess, 'run', osascript), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                mock.patch.object(reopen.subprocess, 'run', osascript), mock.patch.object(reopen, 'own_tty', lambda: tty), \
+                mock.patch.object(reopen.os, 'execv', execv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
                 reopen.main()
             except SystemExit as stop:
                 status = stop.code
+        os.chdir(before)
         return out.getvalue(), err.getvalue(), status, scripts
 
 
@@ -269,7 +282,7 @@ class Reopening(World):
         for number in (1, 2, 3):
             self.session(number, NOW - 60)
         self.place({1: place('open', 2, shown=True), 2: place('open', 3), 3: place('shut', 1, window_at=2)})
-        _, _, _, (script,) = self.run_main(windows=('open', 'other'))
+        _, _, _, (script,) = self.run_main(layout={'ttys001': place('open', 1, terminal='P'), 'ttys002': place('other', 1, terminal='Q')})
         self.assertEqual((script.count('new window'), script.count('new tab in w')), (1, 2))
         self.assertIn('set w to first window whose id is "open"', script)
         self.assertNotIn('whose id is "shut"', script)
@@ -290,7 +303,8 @@ class Reopening(World):
         for number in (1, 2, 3, 4):
             self.session(number, NOW - 60)
         self.place({1: place('open', 1, given='A "b"'), 2: place('new', 1, tab='t'), 3: place('new', 1, tab='t', pane=2), 4: place('w', 1, terminal='A')})
-        _, _, _, (script,) = self.run_main(windows=('open',), terminals={11: ('A', '-zsh')})
+        _, _, _, (script,) = self.run_main(layout={'ttys001': place('open', 1), 'ttys002': place('typed', 1, terminal='Z')}, tty='ttys002',
+                                           terminals={11: ('A', '-zsh')})
         for text in (script, reopen.TERMINALS, open_sessions.LAYOUT):
             done = subprocess.run(['osacompile', '-o', str(self.work / 'x.scpt'), '-e', text], capture_output=True, text=True)
             self.assertEqual(done.stderr, '')
@@ -395,6 +409,137 @@ class Reopening(World):
         if shutil.which('osascript'):
             done = subprocess.run(['osascript', '-e', f'return {text}'], capture_output=True, text=True)
             self.assertEqual(done.stdout.rstrip('\n'), record['cwd'])
+
+
+class Folders(World):
+    def setUp(self):
+        super().setUp()
+        self.other = self.work.parent / 'work-other'
+        (self.work / 'inner').mkdir()
+        self.other.mkdir()
+
+    def test_in_a_projects_folder_only_its_sessions_and_those_below_it_open(self):
+        self.session(1, NOW - 60)
+        self.session(2, NOW - 60, cwd=str(self.work / 'inner'))
+        self.session(3, NOW - 60, cwd=str(self.other))
+        out, _, status, (script,) = self.run_main(folder=self.work)
+        self.assertEqual([uuid(n) in script for n in (1, 2, 3)], [True, True, False])
+        self.assertEqual(status, 0)
+        self.assertIn('Reopening 2 sessions', out)
+        self.assertIn('1 closed session of another folder is left as it is', out)
+        self.assertEqual(self.sets(), [[3]])
+
+    def test_the_last_set_is_the_last_with_a_session_of_the_folder(self):
+        self.session(1, NOW - 60, cwd=str(self.other))
+        self.session(2, NOW - 9000)
+        self.session(3, NOW - 20_000)
+        _, _, _, (script,) = self.run_main(folder=self.work)
+        self.assertIn(uuid(2), script)
+        out, *_ = self.run_main('list', folder=self.work)
+        self.assertNotIn('session 1', out)
+        self.assertIn('1. 1 session, closed', out)
+        self.assertIn('session 3', out)
+
+    def test_above_the_projects_every_session_opens_and_none_is_said_to_be_left(self):
+        self.session(1, NOW - 60)
+        self.session(2, NOW - 60, cwd=str(self.other))
+        out, _, _, (script,) = self.run_main()
+        self.assertEqual([uuid(n) in script for n in (1, 2)], [True, True])
+        self.assertNotIn('left as', out)
+
+    def test_a_folder_with_none_closed_says_how_many_others_have(self):
+        self.session(1, NOW - 60, cwd=str(self.other))
+        self.session(2, NOW - 60, cwd=str(self.other))
+        out, _, status, scripts = self.run_main(folder=self.work)
+        self.assertEqual((status, scripts), (0, []))
+        self.assertIn('Nothing to reopen in', out)
+        self.assertIn('2 closed sessions of other folders are left', out)
+
+    def test_a_folder_reached_through_a_link_is_the_folder(self):
+        link = self.work.parent / 'link'
+        link.symlink_to(self.work)
+        self.session(1, NOW - 60)
+        _, _, _, (script,) = self.run_main(folder=link)
+        self.assertIn(uuid(1), script)
+
+
+class TypedIn(World):
+    """The window and the tab `cca reopen` is typed in."""
+    HERE = {'ttys009': place('typed', 1, tab='own', terminal='Z')}
+
+    def test_the_tabs_open_in_the_window_it_is_typed_in_and_the_first_in_its_tab(self):
+        for number in (1, 2, 3):
+            self.session(number, NOW - 60)
+        self.place({1: place('gone', 2), 2: place('gone', 1, given='QC'), 3: place('gone', 3)})
+        _, _, status, (script,) = self.run_main(layout=self.HERE, tty='ttys009')
+        self.assertEqual(status, 0)
+        self.assertEqual((script.count('new window'), script.count('new tab in w'), script.count('input text')), (0, 2, 0))
+        self.assertIn('set w to first window whose id is "typed"', script)
+        self.assertNotIn(f'--resume {uuid(2)}', script, 'the first tab starts here and not in the script')
+        self.assertLess(script.index('set t to first tab of w whose id is "own"'), script.index('name override of t to "QC"'))
+        self.assertLess(script.index('name override of t to "QC"'), script.index('new tab in w'))
+        self.assertEqual(self.started, ('/opt/cca', ['/opt/cca', 'run', '--resume', uuid(2), '--permission-mode', 'auto'], os.path.realpath(self.work)))
+        self.assertEqual(self.sets(), [], 'the one started here is on record as opening too')
+
+    def test_the_other_windows_of_the_set_open_as_they_were(self):
+        for number in (1, 2, 3):
+            self.session(number, NOW - 60)
+        self.place({1: place('front', 1), 2: place('back', 1, window_at=2), 3: place('back', 2, window_at=2)})
+        _, _, _, (script,) = self.run_main(layout=self.HERE, tty='ttys009')
+        self.assertEqual((script.count('new window'), script.count('new tab in w')), (1, 1))
+        self.assertEqual(self.started[1][3], uuid(1))
+
+    def test_splits_of_the_first_tab_open_beside_it(self):
+        self.session(1, NOW - 60)
+        self.session(2, NOW - 60)
+        self.place({1: place('gone', 1, tab='t', pane=1), 2: place('gone', 1, tab='t', pane=2)})
+        _, _, _, (script,) = self.run_main(layout=self.HERE, tty='ttys009')
+        self.assertLess(script.index('set s to first terminal whose id is "Z"'), script.index('split s direction right'))
+        self.assertEqual(self.started[1][3], uuid(1))
+
+    def test_a_split_tab_is_not_taken_and_its_window_is(self):
+        self.session(1, NOW - 60)
+        layout = {**self.HERE, 'ttys010': place('typed', 1, tab='own', pane=2, terminal='Y')}
+        _, _, _, (script,) = self.run_main(layout=layout, tty='ttys009')
+        self.assertEqual((script.count('new window'), script.count('new tab in w')), (0, 1))
+        self.assertIsNone(self.started)
+
+    def test_tabs_whose_own_window_is_open_go_there_and_the_tab_typed_in_stays(self):
+        self.session(1, NOW - 60)
+        self.place({1: place('old', 2)})
+        _, _, _, (script,) = self.run_main(layout={**self.HERE, 'ttys001': place('old', 1)}, tty='ttys009')
+        self.assertIn('set w to first window whose id is "old"', script)
+        self.assertIsNone(self.started)
+
+    def test_typed_in_a_restored_tab_its_own_session_comes_back_there(self):
+        # After a restart Ghostty's windows have new ids and its terminals their own.
+        for number in (1, 2, 3):
+            self.session(number, NOW - 60)
+        self.place({1: place('before', 1, terminal='A'), 2: place('before', 2, terminal='Z'), 3: place('before', 3, terminal='C')})
+        layout = {'ttys001': place('typed', 1, terminal='A'), **self.HERE}
+        _, _, _, (script,) = self.run_main(layout=layout, tty='ttys009', terminals={11: ('A', '-zsh'), 12: ('Z', 'python3 -I cca-reopen')})
+        self.assertEqual(self.started[1][3], uuid(2))
+        self.assertEqual((script.count('input text'), script.count('new window'), script.count('new tab in w')), (1, 0, 1))
+        self.assertIn('set w to first window whose id is "typed"', script)
+
+    def test_with_all_only_the_newest_set_takes_the_window(self):
+        self.session(1, NOW - 60)
+        self.session(2, NOW - 9000)
+        _, _, _, (older, newest) = self.run_main('all', layout=self.HERE, tty='ttys009')
+        self.assertEqual((older.count('new window'), newest.count('new window')), (1, 0))
+        self.assertEqual(self.started[1][3], uuid(1))
+
+    def test_nothing_starts_in_the_tab_when_ghostty_stopped_before_it(self):
+        self.session(1, NOW - 60)
+        out, _, status, _ = self.run_main(layout=self.HERE, tty='ttys009', stops_after=0)
+        self.assertEqual((status, self.started), (1, None))
+        self.assertIn(uuid(1), out.split('Run each of these')[1])
+
+    def test_run_in_no_terminal_it_opens_a_window_as_before(self):
+        self.session(1, NOW - 60)
+        _, _, _, (script,) = self.run_main(layout=self.HERE)
+        self.assertEqual(script.count('new window'), 1)
+        self.assertIsNone(self.started)
 
 
 class Places(World):
