@@ -152,7 +152,21 @@ export function accountUuidIn(configText: string): string | undefined {
   return loginField(configText, 'accountUuid')
 }
 
-function loginField(configText: string, field: 'emailAddress' | 'accountUuid'): string | undefined {
+// The id of the organization a login record is signed in to.
+export function organizationIn(configText: string): string | undefined {
+  return loginField(configText, 'organizationUuid')
+}
+
+// Whether a conversation of an account in organization `from` is barred from
+// one in `to`. Claude Code stops a conversation resumed in another
+// organization and asks the person, and own.py leaves that question to them,
+// so nothing moves one there by itself. An organization no login record
+// names is not known to be another.
+export function barred(from: string | undefined, to: string | undefined): boolean {
+  return from !== undefined && to !== undefined && from !== to
+}
+
+function loginField(configText: string, field: 'emailAddress' | 'accountUuid' | 'organizationUuid'): string | undefined {
   try {
     const value = JSON.parse(configText)?.oauthAccount?.[field]
     return typeof value === 'string' && value !== '' ? value : undefined

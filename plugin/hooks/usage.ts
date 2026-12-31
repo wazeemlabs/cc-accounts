@@ -28,6 +28,9 @@ export type Candidate = {
   blockedUntil?: number
   spare?: boolean
   cap?: number
+  // In another organization than the conversation's account: no conversation
+  // moves there by itself (accounts.ts, barred), whatever room it has.
+  barred?: boolean
 }
 
 const HOUR_MS = 3_600_000
@@ -209,9 +212,10 @@ export function windowAtLimit(reading: Reading | undefined, now: number): string
 // is only a last resort. A reading whose window has reset is known empty.
 const UNMEASURED_PERCENT = POLICY.take.five_hour! - 1
 
-// Whether `candidate` can take a session now: not held off after a failure,
-// and every window below `bar`, its week below its cap too.
+// Whether `candidate` can take a session now: open to its conversation, not
+// held off after a failure, and every window below `bar`, its week below its cap too.
 function fits(candidate: Candidate, now: number, bar: Readonly<Record<string, number>>): boolean {
+  if (candidate.barred === true) return false
   if (candidate.blockedUntil !== undefined && now < candidate.blockedUntil) return false
   const line = capped(bar, candidate.cap)
   return Object.keys(line).every(kind => percentNow(candidate.reading, kind, now) < line[kind]!)
@@ -276,6 +280,13 @@ export function chooseTarget(
     if (best === undefined || better(option, best)) best = option
   }
   return best?.name
+}
+
+// The account a session would move to if its conversation could leave its
+// organization: named to the person, who alone can take it there.
+export function barredTarget(current: string, candidates: readonly Candidate[], now: number, bar: Readonly<Record<string, number>>, arriving = 0): string | undefined {
+  const others = candidates.filter(candidate => candidate.barred === true).map(candidate => ({ ...candidate, barred: false }))
+  return chooseTarget(current, others, now, bar, undefined, arriving)
 }
 
 type Ranked = { spare: boolean; roomy: boolean; ends: number; first: boolean; score: number }

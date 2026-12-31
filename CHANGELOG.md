@@ -2,6 +2,11 @@
 
 All notable changes to cc-accounts are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.49.1 (2027-01-01)
+
+- A session no longer moves by itself to an account of another organization. When its account ran out it took any signed-in account with room, but Claude Code stops a conversation resumed in another organization at "This session belongs to another account" and asks, so the session sat there until somebody came. It now goes only to accounts of its own organization. With none free it stays, says which account elsewhere has room, and goes on by itself when its own window resets. A resume that cca starts on another account because the last one is spent keeps to the same rule. New conversations still start on any account.
+- `/account <name>` still goes to another organization when you ask, and says that Claude Code will ask before the conversation goes on there.
+
 ## 0.49.0 (2026-12-29)
 
 - `cca reopen` brings back the sessions of the folder you run it in and of the folders inside it. In a project's folder it opens that project's alone, in your home folder every one, and `list`, `all` and the numbers follow the same rule. It opened every project's sessions wherever it was run. It says how many of other folders it leaves.

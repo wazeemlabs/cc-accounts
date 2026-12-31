@@ -18,6 +18,7 @@
 import type { EngineInterface } from 'claude-code'
 import { context, defaultName, describeError, exitOf, inDesktopApp, startFile, writeAtomic, type Context } from './context'
 import { block, blockedUntil, knownOf, scopeOf, sessionFamily, turnFailure } from './failures'
+import { barred } from './accounts'
 import { probe, readingFull } from './probe'
 import { heavierOn, loads, projectName, readPriorities, weightOf, type Priorities } from './priorities'
 import { demandPerHour, sessionTokens, spendShares } from './spend'
@@ -28,6 +29,7 @@ import { readSpares } from './spare'
 import {
   ACCOUNT_FAILURES,
   accountStatus,
+  barredTarget,
   chooseTarget,
   describeWindows,
   fullWindow,
@@ -48,8 +50,9 @@ import {
 } from './usage'
 
 // Every signed-in account, with what a session on the model `family` needs
-// to know of it: its reading, its load, its plan size and any failure that
-// keeps such a session off it.
+// to know of it: its reading, its load, its plan size, any failure that
+// keeps such a session off it, and whether it is barred to a conversation
+// now on account `from` (undefined for a new session, which may start on any).
 export async function candidates(
   $: EngineInterface,
   ctx: Context,
@@ -57,9 +60,11 @@ export async function candidates(
   live: readonly LiveSession[],
   priorities: Priorities,
   shares: ReadonlyMap<string, number>,
+  from: string | undefined,
 ): Promise<Candidate[]> {
   const load = loads(live, priorities, shares)
   const states = (await accountStates($, ctx)).filter(state => state.email !== undefined)
+  const home = states.find(state => state.account.name === from)?.organization
   return Promise.all(
     states.map(async state => ({
       name: state.account.name,
@@ -68,6 +73,7 @@ export async function candidates(
       units: state.units,
       blockedUntil: await blockedUntil($, ctx.root, state.account.name, family, knownOf(state.reading)),
       ...(state.spare === undefined ? {} : { spare: true, ...(state.spare.cap === undefined ? {} : { cap: state.spare.cap }) }),
+      ...(barred(home, state.organization) ? { barred: true } : {}),
     })),
   )
 }
@@ -88,7 +94,7 @@ export async function publishStart($: EngineInterface, ctx: Context): Promise<st
   const preferred = await defaultName($, ctx)
   if ((await $.env.get('CCA_BALANCE')) === 'off') return preferred
   const live = await liveSessions($, ctx)
-  const options = await candidates($, ctx, undefined, live, await readPriorities($, ctx.root), await sharesOf($, ctx, live))
+  const options = await candidates($, ctx, undefined, live, await readPriorities($, ctx.root), await sharesOf($, ctx, live), undefined)
   const own = ctx.current === undefined ? undefined : await ownReading($, ctx.current.name)
   const current = options.map(option => (own !== undefined && option.name === own.account ? { ...option, reading: own } : option))
   const chosen = startAccount(preferred, current, await $.clock.now())
@@ -243,15 +249,19 @@ async function planMove(
   // record: they show it to every session, and when it resets.
   if (again === undefined && stop !== undefined && 'error' in stop) await block($, ctx.root, from, scopeOf(stop.error, family), stop.error, now)
   const bar = stop === undefined ? POLICY.take : POLICY.leave
-  const choose = async (): Promise<{ target: string | undefined; full: string[] }> => {
-    const options = await candidates($, ctx, family, live, priorities, shares)
-    const others = options.filter(option => option.name !== from)
-    return { target: chooseTarget(from, options, now, bar, undefined, arriving), full: readingFull(others, now) }
+  const choose = async (): Promise<{ target: string | undefined; full: string[]; outside: string | undefined }> => {
+    const options = await candidates($, ctx, family, live, priorities, shares, from)
+    const others = options.filter(option => option.name !== from && option.barred !== true)
+    return {
+      target: chooseTarget(from, options, now, bar, undefined, arriving),
+      full: readingFull(others, now),
+      outside: barredTarget(from, options, now, bar, arriving),
+    }
   }
-  let { target, full: reads } = await choose()
+  let { target, full: reads, outside } = await choose()
   // A session that must leave, with no room by the readings: the accounts
   // that read full are asked, and the choice made again on their answers.
-  if (target === undefined && heavier === undefined && (await probe($, ctx, reads, now)).length > 0) target = (await choose()).target
+  if (target === undefined && heavier === undefined && (await probe($, ctx, reads, now)).length > 0) ({ target, outside } = await choose())
   const why = stop !== undefined && 'error' in stop
     ? `${from} failed the last turn (${stop.error})`
     : heavier !== undefined
@@ -260,11 +270,19 @@ async function planMove(
       : `${from}'s ${describeWindows(reading, now)}${capNote(reading, full, cap, now)}`
   if (target === undefined) {
     // Making room is a courtesy: with nowhere better to go, the session stays quietly.
-    if (heavier === undefined) $.ui.log(`${why}, and no other account has room to move to.`)
+    if (heavier === undefined) $.ui.log(`${why}, and no other account ${noRoom(outside)}`)
     return undefined
   }
   state.waiting = undefined
   return { from, target, exit, force: stop !== undefined, stop, why }
+}
+
+// `... and no other account` has room, with the one that has it in another
+// organization, if any, and how the person can go on there.
+function noRoom(outside: string | undefined): string {
+  if (outside === undefined) return 'has room to move to.'
+  return `of its organization has room to move to. ${outside} has room, but it is in another organization, where Claude Code ` +
+    `asks before a conversation goes on: type /account ${outside} to go there yourself.`
 }
 
 // Why a window below the leave line is full: the cap the person set on the
@@ -342,7 +360,7 @@ async function stranded(
   const priorities = await readPriorities($, ctx.root)
   const live = await liveSessions($, ctx)
   const shares = await sharesOf($, ctx, live)
-  const options = await candidates($, ctx, await sessionFamily($, state.answered), live, priorities, shares)
+  const options = await candidates($, ctx, await sessionFamily($, state.answered), live, priorities, shares, from)
   const arriving = weightOf(priorities, await $.session.root()).weight * (shares.get(await $.session.id()) ?? 1)
   const target = chooseTarget(from, options, now, stop === undefined ? POLICY.take : POLICY.leave, undefined, arriving)
   const desktop = await inDesktopApp($)
@@ -405,7 +423,7 @@ async function soonerPlan(
   },
 ): Promise<Plan | undefined> {
   const { from, reading, now, exit, live, priorities, shares, arriving } = here
-  const options = await candidates($, ctx, await sessionFamily($, state.answered), live, priorities, shares)
+  const options = await candidates($, ctx, await sessionFamily($, state.answered), live, priorities, shares, from)
   // This session's own reading is fresher than its account's file; before
   // its first response it has none, and its account's saved one stands in.
   const own = options.find(option => option.name === from)

@@ -4,7 +4,7 @@
 // sessions measured last), its login and plan size, and the live sessions,
 // each with the folder it works in.
 import type { EngineInterface } from 'claude-code'
-import { configFileOf, emailIn, tierIn, unitsOfTier, type Account } from './accounts'
+import { configFileOf, emailIn, organizationIn, tierIn, unitsOfTier, type Account } from './accounts'
 import { run, writeAtomic, type Context } from './context'
 import { readSpares, type Spare } from './spare'
 import { formatReading, parseReading, readingOf, type Reading } from './usage'
@@ -135,12 +135,14 @@ export function activeOf(status: unknown, since: unknown, now: number): boolean 
   return typeof since !== 'number' || now - since < ACTIVE_MS
 }
 
-// One account as every session sees it: who it is signed in as, how big its
+// One account as every session sees it: who it is signed in as and in which
+// organization (absent when its login record names none), how big its
 // plan is in Max 5x plans (1 when the tier is unknown, `sized` false), its
 // last reading, and whether the person keeps it spare (spare.ts).
 export type AccountState = {
   account: Account
   email: string | undefined
+  organization?: string
   units: number
   sized: boolean
   reading: Reading | undefined
@@ -155,9 +157,11 @@ export async function accountStates($: EngineInterface, ctx: Context): Promise<A
       const config = (await $.fs.exists(file)) ? await $.fs.read(file) : undefined
       const tier = config === undefined ? undefined : tierIn(config)
       const units = tier === undefined ? undefined : unitsOfTier(tier)
+      const organization = config === undefined ? undefined : organizationIn(config)
       return {
         account,
         email: config === undefined ? undefined : emailIn(config),
+        ...(organization === undefined ? {} : { organization }),
         units: units ?? 1,
         sized: units !== undefined,
         reading: await readReading($, ctx.root, account.name),

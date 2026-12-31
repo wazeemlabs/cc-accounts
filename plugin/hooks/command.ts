@@ -1,7 +1,7 @@
 // /account: lists the accounts, reports what is free, sets weights, budgets
 // and the default, and moves this conversation to another account.
 import type { EngineInterface } from 'claude-code'
-import { formatList, parseAsk, USAGE } from './accounts'
+import { barred, formatList, parseAsk, USAGE } from './accounts'
 import { startOrDefault } from './balance'
 import { budgetLines, currentPlan, MAX_BUDGET, parseBudget, projectOf, readBudgetsInForce, SCRATCH_BUDGET, scratchRoot, setBudget } from './budgets'
 import { context, defaultName, describeError, emailOf, exitOf, inDesktopApp, writeAtomic, type Context } from './context'
@@ -14,7 +14,7 @@ import { openDashboard } from './dashboard'
 import { formatSessions, gatherSessions } from './sessions'
 import { titleCommand } from './roles'
 import { describeSpare, parseCap, readSpares, setSpare } from './spare'
-import { readReading } from './survey'
+import { accountStates, readReading } from './survey'
 import { afterOf, describeEnding, describeWait, dropSwitch, leadOf, requestSwitch, type SwitchState } from './switching'
 import { describeUse } from './usage'
 
@@ -143,9 +143,13 @@ export async function accountCommand($: EngineInterface, args: string, state: Sw
     await dropSwitch($, state, ctx)
     return { text: `Cancelled the switch to ${dropped}: this session stays on ${target.name}.` }
   }
-  const signIn = (await emailOf($, target, ctx.home)) === undefined
+  const states = await accountStates($, ctx)
+  const [from, there] = [current, target.name].map(name => states.find(state => state.account.name === name))
+  const signIn = there?.email === undefined
     ? ` ${target.name} is not signed in yet: sign in with /login when it opens.`
-    : ''
+    : barred(from?.organization, there.organization)
+      ? ` ${target.name} is in another organization: when it opens, Claude Code asks first, and "Copy to" goes on with a copy of this conversation there.`
+      : ''
 
   const exit = await exitOf($, sessionId)
   // The desktop app signs the session in itself, so reopening it there keeps

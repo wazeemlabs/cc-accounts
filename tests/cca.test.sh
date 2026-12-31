@@ -187,6 +187,32 @@ spent_reading 2 100 100
 "$CCA" run --resume "$ID"
 check "with every account spent, a resume keeps to its own" "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
 
+# 2027-01-01: Claude Code stops a conversation resumed in another organization
+# and asks the person, so a resume cca chooses the account of stays in its own.
+in_organization() { # config file, organization
+  printf '{"oauthAccount":{"emailAddress":"x@example.com","organizationUuid":"%s"}}' "$2" > "$1"
+}
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+in_organization "$HOME/.claude.json" org-a
+in_organization "$HOME/.claude-two/.claude.json" org-b
+"$CCA" run --resume "$ID"
+check "a resume on a spent account keeps to it when the only room is in another organization" \
+  "dir=unset account=1 args=--resume $ID" "$(cat "$LOG")"
+
+setup
+echo 2 > "$CCA_ROOT/start"
+echo 1 > "$CCA_ROOT/by-session/$ID"
+spent_reading 1 100 40
+in_organization "$HOME/.claude.json" org-a
+in_organization "$HOME/.claude-two/.claude.json" org-a
+"$CCA" run --resume "$ID"
+check "and moves within its organization" \
+  "dir=$HOME/.claude-two account=2 args=--resume $ID" "$(cat "$LOG")"
+
 setup
 echo 2 > "$CCA_ROOT/start"
 out="$("$CCA")"

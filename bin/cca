@@ -271,12 +271,32 @@ is_spent() {
   python3 -I "$LIBEXEC/cca-usage" spent --root "$ROOT" "$1"
 }
 
-# The first account in the table, other than $1, that is neither spent nor kept spare; else the
-# first other one that is not spent; else nothing.
+# The organization account $1 is signed in to, or nothing when its login record names none.
+organization_of() {
+  local config; config="$(config_of "$(dir_of "$1")")"
+  [[ -f "$config" ]] || return 0
+  python3 -I -c 'import json,sys
+try:
+    print((json.load(open(sys.argv[1])).get("oauthAccount") or {}).get("organizationUuid") or "")
+except ValueError:
+    pass  # caught mid-write: not known, as with no login' "$config"
+}
+
+# Whether account $2 is in another organization than $1. Claude Code stops a
+# conversation resumed there and asks the person (own.py leaves that to them),
+# so cca takes none there by itself. One it cannot tell is not another.
+barred() {
+  local from to; from="$(organization_of "$1")"; to="$(organization_of "$2")"
+  [[ -n "$from" && -n "$to" && "$from" != "$to" ]]
+}
+
+# The first account in the table, other than $1 and in its organization, that is neither spent
+# nor kept spare; else the first other one there that is not spent; else nothing.
 first_unspent() {
   local name spare=""
   for name in $(names); do
     [[ "$name" == "$1" ]] && continue
+    barred "$1" "$name" && continue
     is_spent "$name" && continue
     if is_spare "$name"; then [[ -z "$spare" ]] && spare="$name"; continue; fi
     echo "$name"; return 0
@@ -287,7 +307,7 @@ first_unspent() {
 
 # Which account a run with these args starts on. A resumed conversation keeps
 # to the account it last ran on while that account can serve it. On a spent
-# one it starts where new sessions start: Claude Code refuses the first request
+# one it starts where new sessions start, within its organization: Claude Code refuses the first request
 # there, and a print run, which the plugin never moves, would just fail.
 choose() {
   local id; id="$(resume_id "$@")"
@@ -296,9 +316,10 @@ choose() {
     if [[ -n "$(dir_of "$recorded")" ]]; then
       if is_spent "$recorded"; then
         start="$(start_name)"
-        # The plugin's choice can be an hour stale, or the default once it is; never go to a
-        # spent account from a spent one when the table has one that is not.
-        if [[ -z "$start" || "$start" == "$recorded" ]] || is_spent "$start"; then
+        # The plugin's choice can be an hour stale, or the default once it is, and is made for
+        # new conversations, which any organization can start; never go to a spent account from
+        # a spent one when the table has one that is not.
+        if [[ -z "$start" || "$start" == "$recorded" ]] || barred "$recorded" "$start" || is_spent "$start"; then
           start="$(first_unspent "$recorded")"
         fi
         if [[ -n "$start" ]]; then echo "$start"; return; fi
